@@ -214,67 +214,6 @@
       font: 500 11px/1 var(--font-mono);
     }
 
-    /* Barra superior do Estúdio FigCraft (Alternador de Exemplos & Páginas) */
-    .studio-dock {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: rgba(14, 15, 19, 0.86);
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid #262932;
-      color: #F4F5F7;
-      padding: 10px 24px;
-    }
-    .studio-dock-inner {
-      max-width: 1320px;
-      margin: 0 auto;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .studio-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font: 500 12px/1 var(--font-mono);
-      color: #9A9EAA;
-    }
-    .studio-brand strong {
-      color: #FFFFFF;
-      font-family: var(--font-sans);
-      font-weight: 800;
-      font-size: 14px;
-      letter-spacing: -0.02em;
-    }
-    .studio-tabs {
-      display: inline-flex;
-      padding: 3px;
-      gap: 4px;
-      border-radius: var(--radius-pill);
-      background: #1B1E26;
-      border: 1px solid #262932;
-    }
-    .studio-tabs button {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 30px;
-      padding: 0 14px;
-      border: 0;
-      border-radius: var(--radius-pill);
-      background: transparent;
-      color: #9A9EAA;
-      font: 500 12px/1 var(--font-sans);
-      transition: background-color .15s, color .15s;
-    }
-    .studio-tabs button:hover { color: #FFFFFF; }
-    .studio-tabs button[aria-selected="true"] {
-      background: var(--sta-cobalt);
-      color: #FFFFFF;
-    }
-
     /* Container Geral */
     .container {
       max-width: 1320px;
@@ -354,30 +293,31 @@
       width: 92vw;
       height: 138%;
       border-radius: 50%;
+      /* Vidro (glass) cobalto: translúcido + brilho especular + borda iluminada */
       background:
+        radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 42%),
         radial-gradient(circle at 42% 44%,
-          #FF8F70 0%,
-          #F3281D 22%,
-          #C11312 46%,
-          #7A0B0B 68%,
-          rgba(74, 7, 8, 0) 100%);
-      filter: blur(4px) saturate(1.08);
-      animation: hm-blob-drift 18s ease-in-out infinite alternate;
+          rgba(157, 180, 255, 0.55) 0%,
+          rgba(35, 70, 255, 0.42) 28%,
+          rgba(27, 47, 168, 0.22) 55%,
+          rgba(16, 26, 92, 0) 78%);
+      backdrop-filter: blur(28px) saturate(160%);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.20);
+      /* Expande gradualmente + respira em loop */
+      opacity: 0;
+      transform: scale(0.35);
+      animation:
+        hm-blob-in 1.2s cubic-bezier(0.23, 1, 0.32, 1) 0.15s forwards,
+        hm-blob-breathe 9s ease-in-out 1.4s infinite;
       pointer-events: none;
-    }
-    .hero-motion[data-blob="cobalt"] .hm-blob {
-      background:
-        radial-gradient(circle at 42% 44%,
-          #9DB4FF 0%,
-          #2346FF 24%,
-          #1B2FA8 48%,
-          #101A5C 70%,
-          rgba(8, 10, 40, 0) 100%);
     }
     .hm-grain {
       position: absolute;
       inset: 0;
-      z-index: -1;
+      z-index: -3;
       opacity: 0.3;
       mix-blend-mode: overlay;
       pointer-events: none;
@@ -406,8 +346,9 @@
       letter-spacing: -0.045em;
       white-space: nowrap;
       opacity: 0;
-      transform: translateY(38px);
-      animation: hm-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+      transform: translateY(0.05em);
+      clip-path: inset(100% 0 0 0);
+      animation: hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) forwards;
     }
     .hm-line.l1 {
       font-size: clamp(56px, 10.5vw, 150px);
@@ -427,19 +368,6 @@
     }
     .hm-line .accent { color: #5E8CFF; }
     .hm-line.l2 .accent { color: #5E8CFF; }
-    /* Pixels glitch soltos junto às letras */
-    .hm-px {
-      display: inline-block;
-      width: 0.11em;
-      height: 0.11em;
-      margin-left: 0.06em;
-      vertical-align: baseline;
-      animation: hm-blink 2.6s steps(1) infinite;
-    }
-    .hm-px.c-blue { background: #5E8CFF; }
-    .hm-px.c-white { background: #FFFFFF; }
-    .hm-px.c-red { background: #FF3B30; }
-    .hm-px:nth-of-type(2) { animation-delay: 0.8s; }
     .hm-sub {
       max-width: 620px;
       margin: 34px 0 0 18%;
@@ -520,17 +448,22 @@
       animation: hm-blink 3.2s ease-in-out infinite;
     }
     @keyframes hm-rise {
-      to { opacity: 1; transform: none; }
+      to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
     }
-    @keyframes hm-blob-drift {
-      to { transform: translate3d(3%, 2%, 0) scale(1.05); }
+    @keyframes hm-blob-in {
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes hm-blob-breathe {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(1.5%, 1%, 0) scale(1.05); }
     }
     @keyframes hm-blink {
       50% { opacity: 0.35; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .hm-line, .hm-sub, .hm-arrow, .hm-bottom { animation: none; opacity: 1; transform: none; }
-      .hm-blob, .hm-scroll, .hm-px { animation: none; }
+      .hm-line, .hm-sub, .hm-arrow, .hm-bottom { animation: none; opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
+      .hm-blob { animation: none; opacity: 1; transform: scale(1); }
+      .hm-scroll { animation: none; }
     }
     @media (max-width: 900px) {
       .hm-line.l1, .hm-line.l2 { margin-left: 4%; }
@@ -538,6 +471,112 @@
       .hm-sub { margin-left: 4%; }
       .hm-arrow { display: none; }
       .hm-actions { flex-direction: column; align-items: flex-start; }
+    }
+
+    /* ---- EXEMPLO 4 · DARK MOTION (voz → texto, animado) ---- */
+    .hm-signal, .hm-typed, .hm-marquee { display: none; }
+    .hero-motion.rich .hm-signal { display: flex; }
+    .hero-motion.rich .hm-typed { display: flex; }
+    .hero-motion.rich .hm-marquee { display: block; }
+
+    /* Waveform de voz que "fala" a headline */
+    .hm-signal {
+      align-items: center;
+      gap: 12px;
+      margin: 26px 0 0 18%;
+      opacity: 0;
+    }
+    .hero-motion.play .hm-signal { animation: hm-rise 0.7s cubic-bezier(0.23, 1, 0.32, 1) 0.5s forwards; }
+    .hm-rec-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #FF3B30;
+      box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.22);
+      animation: hm-blink 1.2s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    .hm-bars { display: flex; align-items: center; gap: 3px; height: 22px; }
+    .hm-bars i {
+      width: 3px; height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #9DB4FF, #2346FF);
+      transform-origin: 50% 50%;
+      animation: hm-bar 1.15s ease-in-out infinite;
+    }
+    @keyframes hm-bar {
+      0%, 100% { transform: scaleY(0.22); opacity: 0.5; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Transcrição ao vivo (typewriter) */
+    .hm-typed {
+      align-items: baseline;
+      gap: 0;
+      margin: 18px 0 0 18%;
+      font: 500 13px/1.6 var(--font-mono);
+      color: rgba(255, 255, 255, 0.72);
+      opacity: 0;
+    }
+    .hero-motion.play .hm-typed { animation: hm-rise 0.7s cubic-bezier(0.23, 1, 0.32, 1) 0.72s forwards; }
+    .hm-typed .hm-caret {
+      display: inline-block;
+      width: 2px; height: 15px;
+      margin-left: 6px;
+      background: #5E8CFF;
+      vertical-align: -2px;
+      animation: hm-blink 0.9s steps(1) infinite;
+    }
+
+    /* Marquee ticker na base do hero */
+    .hm-marquee {
+      position: relative;
+      overflow: hidden;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 12px 0;
+      margin-top: 26px;
+      white-space: nowrap;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+      mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    }
+    .hm-marquee-track {
+      display: inline-flex;
+      gap: 34px;
+      padding-right: 34px;
+      font: 500 12px/1 var(--font-mono);
+      letter-spacing: 0.18em;
+      color: rgba(255, 255, 255, 0.5);
+      animation: hm-marquee 28s linear infinite;
+    }
+    .hm-marquee-track span { white-space: nowrap; }
+    .hm-marquee-track .sep { color: #2346FF; }
+    @keyframes hm-marquee { to { transform: translateX(-50%); } }
+
+    /* Grain vivo (roda entre quadros de ruído) */
+    @keyframes hm-grain-shift {
+      0% { transform: translate3d(0, 0, 0); }
+      25% { transform: translate3d(-2%, 1%, 0); }
+      50% { transform: translate3d(1%, -2%, 0); }
+      75% { transform: translate3d(-1%, 2%, 0); }
+      100% { transform: translate3d(0, 0, 0); }
+    }
+    .hero-motion.rich .hm-grain { animation: hm-grain-shift 1.4s steps(6) infinite; }
+
+    /* Glitch RGB split ocasional na linha 2 */
+    @keyframes hm-glitch {
+      0%, 84%, 100% { text-shadow: none; }
+      86% { text-shadow: 3px 0 #FF3B30, -3px 0 #5E8CFF; }
+      88% { text-shadow: -3px 0 #FF3B30, 3px 0 #5E8CFF; }
+      90% { text-shadow: none; }
+    }
+    .hero-motion.rich .hm-line.l2 {
+      animation:
+        hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) 0.24s forwards,
+        hm-glitch 5s steps(1) 2.5s infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero-motion.rich .hm-signal, .hero-motion.rich .hm-typed { animation: none; opacity: 1; }
+      .hm-bars i, .hm-marquee-track, .hero-motion.rich .hm-grain, .hm-typed .hm-caret { animation: none; }
+      .hero-motion.rich .hm-line.l2 { animation: hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) 0.24s forwards; }
     }
 
     /* HERO SECTION (Adapta-se aos 3 Exemplos de Layout) */
@@ -901,7 +940,7 @@
     .code-card .hl-green { color: #34D399; }
     .code-card .hl-muted { color: #7C8292; }
 
-    /* PÁGINA 1 EMBUTIDA: DESIGN SYSTEM & IDENTIDADE (FIGCRAFT INSPECTOR) */
+    /* DESIGN SYSTEM: TIPOGRAFIA, CORES & TEMÁTICAS */
     .ds-grid-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -984,42 +1023,6 @@
     </symbol>
   </svg>
 
-  <!-- BARRA DO ESTÚDIO FIGCRAFT: Permite avaliar as 2 Páginas e os Exemplos de Layout/Tema -->
-  <div class="studio-dock">
-    <div class="studio-dock-inner">
-      <div class="studio-brand">
-        <span class="pill cobalt" style="height:24px;padding:0 10px">FIGCRAFT MCP · SITE</span>
-        <strong>site/speaktoall.figcraft</strong>
-        <span>· 2 Páginas Sincronizadas</span>
-      </div>
-
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <!-- Seletor de Página do FigCraft -->
-        <div class="studio-tabs" role="tablist" aria-label="Páginas do FigCraft">
-          <button type="button" role="tab" id="tab-page-2" aria-selected="true" onclick="switchPage('landing')">
-            Página 02 · Landing Page & GitHub
-          </button>
-          <button type="button" role="tab" id="tab-page-1" aria-selected="false" onclick="switchPage('ds')">
-            Página 01 · Tipografia, Cores & Temáticas
-          </button>
-        </div>
-
-        <!-- Seletor de Exemplos para Avaliação -->
-        <div class="studio-tabs" role="tablist" aria-label="Exemplos de Estética">
-          <button type="button" id="ex-1" aria-selected="true" onclick="applyExample(1)">
-            Exemplo 1 · Estúdio Noturno (Dark)
-          </button>
-          <button type="button" id="ex-2" aria-selected="false" onclick="applyExample(2)">
-            Exemplo 2 · Papel & Tinta (Light)
-          </button>
-          <button type="button" id="ex-3" aria-selected="false" onclick="applyExample(3)">
-            Exemplo 3 · Split Editorial + Simulador
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="container">
     <!-- NAVBAR FLUTUANTE EM FORMATO DE PÍLULA -->
     <div class="nav-wrap">
@@ -1059,24 +1062,33 @@
     </div>
 
     <!-- =====================================================================
-         PÁGINA 02 DO FIGCRAFT: LANDING PAGE INTERATIVA & GITHUB
+         LANDING PAGE INTERATIVA & GITHUB
          ===================================================================== -->
     <main id="view-landing">
 
-      <!-- HERO MOTION — FULLBLEED (referência: fundo preto, blob vermelho ON AIR, headline gigante escalonada) -->
-      <section class="hero-motion play" data-blob="red" id="hero-motion">
+      <!-- HERO MOTION — FULLBLEED (voz → texto, vidro cobalto que se expande) -->
+      <section class="hero-motion play rich" id="hero-motion">
         <div class="hm-blob" aria-hidden="true"></div>
         <div class="hm-grain" aria-hidden="true"></div>
 
         <div class="hm-stage">
           <h1 class="hm-headline" id="hm-headline">
-            <span class="hm-line l1" id="hm-l1"><span class="accent">FALE.</span><span class="hm-px c-blue"></span></span>
-            <span class="hm-line l2" id="hm-l2"><span class="accent">VIRA</span> TEXTO.<span class="hm-px c-white"></span></span>
-            <span class="hm-line l3" id="hm-l3">EM QUALQUER LUGAR.<span class="hm-px c-red"></span></span>
+            <span class="hm-line l1" id="hm-l1"><span class="accent">SUA VOZ.</span></span>
+            <span class="hm-line l2" id="hm-l2"><span class="accent">VIRA TEXTO.</span></span>
+            <span class="hm-line l3" id="hm-l3">SEM SAIR DO PC.</span>
           </h1>
 
           <p class="hm-sub" id="hero-subtitle">
             App desktop open source para Windows que transcreve sua voz <strong>offline</strong> e digita o resultado onde o cursor estiver. Segure <kbd>F9</kbd>, fale e solte — notas pesquisáveis, gravação de reuniões, plugins e sync com o Obsidian.
+          </p>
+
+          <!-- Sinal de voz → texto (waveform) + transcrição ao vivo -->
+          <div class="hm-signal" aria-hidden="true">
+            <span class="hm-rec-dot"></span>
+            <span class="hm-bars" id="hm-bars"></span>
+          </div>
+          <p class="hm-typed" aria-live="off">
+            <span id="hm-typed-text"></span><span class="hm-caret" aria-hidden="true"></span>
           </p>
 
           <!-- Seta desenhada à mão apontando para a headline -->
@@ -1125,6 +1137,11 @@
             <span class="mono">DESKTOP OPEN SOURCE · WINDOWS 10/11 x64 · MIT · github.com/LucasTrombiniBatista/SpeakToAll</span>
             <span class="hm-scroll" aria-hidden="true"></span>
           </div>
+        </div>
+
+        <!-- Marquee ticker na base do hero -->
+        <div class="hm-marquee" aria-hidden="true">
+          <div class="hm-marquee-track" id="hm-marquee-track"></div>
         </div>
       </section>
 
@@ -1379,20 +1396,17 @@ module.exports = ({ <span class="hl-blue">Plugin</span> }) => <span class="hl-bl
     </main>
 
     <!-- =====================================================================
-         PÁGINA 01 DO FIGCRAFT: TIPOGRAFIA, CORES & TEMÁTICAS (DESIGN SYSTEM)
+         DESIGN SYSTEM: TIPOGRAFIA, CORES & TEMÁTICAS
          ===================================================================== -->
     <section id="view-ds" class="section" hidden>
       <div class="section-head">
         <div class="section-head-left">
-          <span class="eyebrow">PÁGINA 01 DO FIGCRAFT · site/speaktoall.figcraft</span>
+          <span class="eyebrow">DESIGN SYSTEM · TIPOGRAFIA, CORES & TEMÁTICAS</span>
           <h1 class="display-h1">01. Tipografia, Paletas Semânticas & Componentes</h1>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <a href="page-01-design-system.png" target="_blank" class="btn-pill sm">
-            <span>Abrir Render PNG da Página 1 (FigCraft)</span>
-          </a>
           <button type="button" class="btn-pill sm primary" onclick="switchPage('landing')">
-            <span>Voltar para a Página 02 (Landing Page) →</span>
+            <span>Voltar para a Landing Page →</span>
           </button>
         </div>
       </div>
@@ -1531,20 +1545,16 @@ module.exports = ({ <span class="hl-blue">Plugin</span> }) => <span class="hl-bl
       <div style="display:flex;gap:16px;flex-wrap:wrap">
         <a href="https://github.com/LucasTrombiniBatista/SpeakToAll" target="_blank" rel="noopener">Repositório GitHub</a>
         <a href="https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest" target="_blank" rel="noopener">Releases (.exe)</a>
-        <a href="../src/renderer/main/index.html" target="_blank">Abrir Mock da UI do App</a>
-        <span class="mono">Diretório FigCraft: <code>site/speaktoall.figcraft</code></span>
       </div>
     </footer>
   </div>
 
   <script>
-    // Alternância entre as Páginas espelhadas do FigCraft (Página 01: Design System | Página 02: Landing Page)
+    // Alternância de seção: Landing Page | Design System
     function switchPage(page) {
       const isLanding = page === 'landing';
       document.getElementById('view-landing').hidden = !isLanding;
       document.getElementById('view-ds').hidden = isLanding;
-      document.getElementById('tab-page-2').setAttribute('aria-selected', isLanding);
-      document.getElementById('tab-page-1').setAttribute('aria-selected', !isLanding);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -1571,59 +1581,81 @@ module.exports = ({ <span class="hl-blue">Plugin</span> }) => <span class="hl-bl
       setTheme(cur === 'Dark' ? 'Light' : 'Dark');
     }
 
-    // Exemplos de Estética e Layout para Avaliação do Usuário
-    function applyExample(num) {
-      switchPage('landing');
-      [1, 2, 3].forEach((n) => {
-        document.getElementById('ex-' + n).setAttribute('aria-selected', n === num);
-      });
-      const motion = document.getElementById('hero-motion');
-      const l1 = document.getElementById('hm-l1');
-      const l2 = document.getElementById('hm-l2');
-      const l3 = document.getElementById('hm-l3');
+    // ---- EXEMPLO 4: waveform de voz + transcrição ao vivo + marquee ----
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      // Reinicia a animação de entrada do hero
-      motion.classList.remove('play');
-      void motion.offsetWidth;
-
-      if (num === 1) {
-        setTheme('Dark');
-        document.body.setAttribute('data-layout', 'centered');
-        motion.setAttribute('data-blob', 'red');
-        l1.innerHTML = '<span class="accent">FALE.</span><span class="hm-px c-blue"></span>';
-        l2.innerHTML = '<span class="accent">VIRA</span> TEXTO.<span class="hm-px c-white"></span>';
-        l3.innerHTML = 'EM QUALQUER LUGAR.<span class="hm-px c-red"></span>';
-      } else if (num === 2) {
-        setTheme('Light');
-        document.body.setAttribute('data-layout', 'centered');
-        motion.setAttribute('data-blob', 'cobalt');
-        l1.innerHTML = '<span class="accent">SUA VOZ</span><span class="hm-px c-blue"></span>';
-        l2.innerHTML = 'VIRA <span class="accent">TEXTO.</span><span class="hm-px c-white"></span>';
-        l3.innerHTML = 'SEM SAIR DO PC.<span class="hm-px c-red"></span>';
-      } else if (num === 3) {
-        setTheme('Dark');
-        document.body.setAttribute('data-layout', 'split');
-        motion.setAttribute('data-blob', 'red');
-        l1.innerHTML = '<span class="accent">SEGURE</span> F9.<span class="hm-px c-blue"></span>';
-        l2.innerHTML = 'O TEXTO <span class="accent">NASCE</span><span class="hm-px c-white"></span>';
-        l3.innerHTML = 'NO CURSOR.<span class="hm-px c-red"></span>';
+    function buildBars() {
+      const host = document.getElementById('hm-bars');
+      if (!host || host.childElementCount) return;
+      const N = 26;
+      for (let i = 0; i < N; i++) {
+        const b = document.createElement('i');
+        b.style.animationDelay = (Math.random() * 1.1).toFixed(2) + 's';
+        b.style.animationDuration = (0.8 + Math.random() * 0.7).toFixed(2) + 's';
+        host.appendChild(b);
       }
-
-      motion.classList.add('play');
-      // Reexecuta as animações dos filhos
-      motion.querySelectorAll('.hm-line, .hm-sub, .hm-arrow, .hm-bottom').forEach((el) => {
-        el.style.animation = 'none';
-        void el.offsetWidth;
-        el.style.animation = '';
-      });
-      if (location.hash !== '#ex' + num) history.replaceState(null, '', '#ex' + num);
     }
 
-    // Avaliação por link: site/index.html#ex1 | #ex2 | #ex3
-    (function initExample() {
-      const m = location.hash.match(/^#ex([123])$/);
-      if (m) applyExample(Number(m[1]));
-    })();
+    function buildMarquee() {
+      const track = document.getElementById('hm-marquee-track');
+      if (!track || track.childElementCount) return;
+      const items = [
+        'FALE', 'VIRA TEXTO', 'EM QUALQUER LUGAR', '100% OFFLINE', 'FASTER-WHISPER',
+        'WIN32 SENDINPUT', 'OBSIDIAN SYNC', 'PLUGINS', 'REUNIÕES', 'IMPORTAR ÁUDIO'
+      ];
+      const one = items.map((t) => `<span>${t}</span><span class="sep">✦</span>`).join('');
+      track.innerHTML = one + one; // duplicado para o loop contínuo -50%
+    }
+
+    const TYPED_PHRASES = [
+      'Segure F9, fale e solte — o texto nasce no cursor.',
+      '100% offline: o áudio nunca sai do seu computador.',
+      'faster-whisper int8: ~1,8s para 7,6s de áudio.',
+      'Reuniões, importação e plugins — no mesmo app.'
+    ];
+    let typedTimer = null;
+    let typedPhrase = 0;
+    let typedChar = 0;
+    let typedDeleting = false;
+
+    function stopTyped() {
+      if (typedTimer) { clearTimeout(typedTimer); typedTimer = null; }
+    }
+    function startTyped() {
+      stopTyped();
+      typedPhrase = 0; typedChar = 0; typedDeleting = false;
+      const el = document.getElementById('hm-typed-text');
+      if (el) el.textContent = '';
+      if (reduceMotion) return; // sem typewriter sob redução de movimento
+      tickTyped();
+    }
+    function tickTyped() {
+      const el = document.getElementById('hm-typed-text');
+      if (!el) return;
+      const phrase = TYPED_PHRASES[typedPhrase];
+      if (!typedDeleting) {
+        typedChar++;
+        el.textContent = phrase.slice(0, typedChar);
+        if (typedChar >= phrase.length) {
+          typedDeleting = true;
+          typedTimer = setTimeout(tickTyped, 2400);
+          return;
+        }
+        typedTimer = setTimeout(tickTyped, 34 + Math.random() * 44);
+      } else {
+        typedChar--;
+        el.textContent = phrase.slice(0, typedChar);
+        if (typedChar <= 0) {
+          typedDeleting = false;
+          typedPhrase = (typedPhrase + 1) % TYPED_PHRASES.length;
+        }
+        typedTimer = setTimeout(tickTyped, 14);
+      }
+    }
+
+    buildBars();
+    buildMarquee();
+    startTyped();
 
     // Galeria de Vídeos / GIFs reais do projeto
     const MEDIA_CATALOG = {
