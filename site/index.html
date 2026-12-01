@@ -1,0 +1,1786 @@
+<!doctype html>
+<html lang="pt-BR" data-sta-theme="Dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpeakToAll — Fale. Vira texto. Em qualquer lugar.</title>
+  <meta name="description" content="App desktop open source para Windows que transcreve sua voz offline via faster-whisper e digita o resultado em qualquer programa.">
+  <link rel="icon" href="../assets/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.figcraft.css">
+  <style>
+    :root {
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+      --shadow-pop: 0 20px 60px -16px rgba(14, 15, 19, 0.28);
+      --shadow-pill: 0 10px 28px -8px rgba(14, 15, 19, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+      color-scheme: light;
+    }
+    [data-sta-theme="Dark"] {
+      --shadow-pop: 0 24px 70px -16px rgba(0, 0, 0, 0.72);
+      color-scheme: dark;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--sta-bg);
+      color: var(--sta-ink);
+      font: 400 15px/24px var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color .22s ease, color .22s ease;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    img { max-width: 100%; display: block; }
+    :focus-visible { outline: 2px solid var(--sta-cobalt); outline-offset: 2px; }
+
+    /* Utilitários tipográficos do Design System */
+    .display-hero {
+      font-family: var(--font-sans);
+      font-weight: 800;
+      font-size: clamp(42px, 5.2vw, 68px);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      margin: 0;
+    }
+    .display-h1 {
+      font-family: var(--font-sans);
+      font-weight: 800;
+      font-size: clamp(32px, 3.5vw, 44px);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+      margin: 0;
+    }
+    .display-h2 {
+      font-family: var(--font-sans);
+      font-weight: 800;
+      font-size: clamp(22px, 2.2vw, 28px);
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      margin: 0;
+    }
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.02em;
+    }
+    .eyebrow {
+      font: 500 11px/16px var(--font-mono);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--sta-muted);
+    }
+    .muted { color: var(--sta-muted); }
+
+    /* Pílulas & Ícones em formato de pílula */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 30px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      background: var(--sta-soft);
+      border: 1px solid var(--sta-line);
+      font: 500 11px/1 var(--font-mono);
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      transition: transform .15s ease, border-color .15s ease, background-color .15s ease;
+    }
+    .pill svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sta-muted);
+      flex-shrink: 0;
+    }
+    .pill.ok .dot { background: var(--sta-ok); }
+    .pill.cobalt {
+      background: var(--sta-cobalt-soft);
+      border-color: rgba(35, 70, 255, 0.32);
+      color: var(--sta-cobalt);
+    }
+    [data-sta-theme="Dark"] .pill.cobalt { color: #7592FF; }
+    .pill.cobalt .dot { background: var(--sta-cobalt); }
+    .pill.onair {
+      background: var(--sta-onair);
+      border-color: var(--sta-onair);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .pill.onair .dot {
+      background: #FFFFFF;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    .pill.onair-soft {
+      background: var(--sta-onair-soft);
+      border-color: rgba(255, 59, 48, 0.45);
+      color: var(--sta-onair);
+    }
+    [data-sta-theme="Dark"] .pill.onair-soft { color: #FF6961; }
+    .pill.onair-soft .dot {
+      background: var(--sta-onair);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse { 50% { opacity: .28; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--sta-line);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      background: var(--sta-surface);
+      color: var(--sta-ink);
+      font: 500 12px/1 var(--font-mono);
+    }
+
+    /* Botões em Pílula */
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      height: 46px;
+      padding: 0 22px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--sta-line);
+      background: var(--sta-surface);
+      color: var(--sta-ink);
+      font-weight: 600;
+      font-size: 15px;
+      transition: transform .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+      white-space: nowrap;
+    }
+    .btn-pill:hover {
+      background: var(--sta-soft);
+      transform: translateY(-1px);
+    }
+    .btn-pill svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .btn-pill.primary {
+      background: var(--sta-cobalt);
+      border-color: var(--sta-cobalt);
+      color: #FFFFFF;
+      box-shadow: 0 10px 26px -8px rgba(35, 70, 255, 0.55);
+    }
+    .btn-pill.primary:hover {
+      background: #1A3AE6;
+    }
+    .btn-pill.ink {
+      background: var(--sta-ink);
+      border-color: var(--sta-ink);
+      color: var(--sta-bg);
+    }
+    .btn-pill.sm {
+      height: 36px;
+      padding: 0 15px;
+      font-size: 13px;
+    }
+    .btn-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      background: rgba(14, 15, 19, 0.25);
+      font: 500 11px/1 var(--font-mono);
+    }
+
+    /* Container Geral */
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }
+
+    /* Navbar Flutuante em Pílula */
+    .nav-wrap {
+      padding: 24px 0 12px;
+    }
+    .navbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      box-shadow: var(--shadow-pop);
+      flex-wrap: wrap;
+    }
+    .nav-logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 19px;
+      letter-spacing: -0.035em;
+    }
+    .nav-logo svg { width: 36px; height: 36px; flex-shrink: 0; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--sta-muted);
+      transition: background-color .15s, color .15s;
+    }
+    .nav-links a:hover, .nav-links a.active {
+      background: var(--sta-soft);
+      color: var(--sta-ink);
+    }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* HERO MOTION — FULLBLEED (referência: preto, blob vermelho, headline gigante escalonada) */
+    .hero-motion {
+      position: relative;
+      width: 100vw;
+      margin-left: calc(50% - 50vw);
+      min-height: min(92vh, 940px);
+      background: #050507;
+      overflow: hidden;
+      isolation: isolate;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 120px 0 0;
+      color: #FFFFFF;
+    }
+    .hm-blob {
+      position: absolute;
+      z-index: -2;
+      top: -46%;
+      left: -24%;
+      width: 92vw;
+      height: 138%;
+      border-radius: 50%;
+      /* Vidro (glass) cobalto: translúcido + brilho especular + borda iluminada */
+      background:
+        radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 42%),
+        radial-gradient(circle at 42% 44%,
+          rgba(157, 180, 255, 0.55) 0%,
+          rgba(35, 70, 255, 0.42) 28%,
+          rgba(27, 47, 168, 0.22) 55%,
+          rgba(16, 26, 92, 0) 78%);
+      backdrop-filter: blur(28px) saturate(160%);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.20);
+      /* Expande gradualmente + respira em loop */
+      opacity: 0;
+      transform: scale(0.35);
+      animation:
+        hm-blob-in 1.2s cubic-bezier(0.23, 1, 0.32, 1) 0.15s forwards,
+        hm-blob-breathe 9s ease-in-out 1.4s infinite;
+      pointer-events: none;
+    }
+    .hm-grain {
+      position: absolute;
+      inset: 0;
+      z-index: -3;
+      opacity: 0.3;
+      mix-blend-mode: overlay;
+      pointer-events: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 180px 180px;
+    }
+    .hm-stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 40px 5vw 20px;
+    }
+    .hm-headline {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+    .hm-line {
+      display: block;
+      line-height: 0.96;
+      letter-spacing: -0.045em;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(0.05em);
+      clip-path: inset(100% 0 0 0);
+      animation: hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) forwards;
+    }
+    .hm-line.l1 {
+      font-size: clamp(56px, 10.5vw, 150px);
+      margin-left: 30%;
+      color: #5E8CFF;
+      animation-delay: 0.1s;
+    }
+    .hm-line.l2 {
+      font-size: clamp(56px, 10.5vw, 150px);
+      margin-left: 16%;
+      animation-delay: 0.24s;
+    }
+    .hm-line.l3 {
+      font-size: clamp(36px, 6.3vw, 92px);
+      margin-left: 17%;
+      animation-delay: 0.38s;
+    }
+    .hm-line .accent { color: #5E8CFF; }
+    .hm-line.l2 .accent { color: #5E8CFF; }
+    .hm-sub {
+      max-width: 620px;
+      margin: 34px 0 0 18%;
+      font-size: 15px;
+      line-height: 24px;
+      color: rgba(255, 255, 255, 0.66);
+      opacity: 0;
+      animation: hm-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.52s forwards;
+    }
+    .hm-sub strong { color: #FFFFFF; }
+    .hm-sub kbd {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #FFFFFF;
+    }
+    /* Seta desenhada à mão */
+    .hm-arrow {
+      position: absolute;
+      top: 6%;
+      right: 9%;
+      width: clamp(80px, 9vw, 132px);
+      opacity: 0;
+      animation: hm-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.66s forwards;
+      pointer-events: none;
+    }
+    .hm-bottom {
+      position: relative;
+      padding: 0 5vw 44px;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+      opacity: 0;
+      animation: hm-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.62s forwards;
+    }
+    .hm-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .hm-actions .hero-pills { justify-content: flex-start; }
+    .hm-actions .hero-ctas { justify-content: flex-end; margin-top: 0; }
+    .hero-motion .pill {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.24);
+      color: #FFFFFF;
+      backdrop-filter: blur(6px);
+    }
+    .hero-motion .pill.onair {
+      background: #FF3B30;
+      border-color: #FF3B30;
+      box-shadow: 0 8px 26px -8px rgba(255, 59, 48, 0.7);
+    }
+    .hero-motion .btn-pill:not(.primary) {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.24);
+      color: #FFFFFF;
+      backdrop-filter: blur(6px);
+    }
+    .hero-motion .btn-pill:not(.primary):hover { background: rgba(255, 255, 255, 0.16); }
+    .hm-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      color: rgba(255, 255, 255, 0.55);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      padding-top: 18px;
+      flex-wrap: wrap;
+    }
+    .hm-scroll {
+      width: 132px;
+      height: 6px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      flex-shrink: 0;
+      animation: hm-blink 3.2s ease-in-out infinite;
+    }
+    @keyframes hm-rise {
+      to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
+    }
+    @keyframes hm-blob-in {
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes hm-blob-breathe {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(1.5%, 1%, 0) scale(1.05); }
+    }
+    @keyframes hm-blink {
+      50% { opacity: 0.35; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hm-line, .hm-sub, .hm-arrow, .hm-bottom { animation: none; opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
+      .hm-blob { animation: none; opacity: 1; transform: scale(1); }
+      .hm-scroll { animation: none; }
+    }
+    @media (max-width: 900px) {
+      .hm-line.l1, .hm-line.l2 { margin-left: 4%; }
+      .hm-line.l3 { margin-left: 6%; }
+      .hm-sub { margin-left: 4%; }
+      .hm-arrow { display: none; }
+      .hm-actions { flex-direction: column; align-items: flex-start; }
+    }
+
+    /* ---- EXEMPLO 4 · DARK MOTION (voz → texto, animado) ---- */
+    .hm-signal, .hm-typed, .hm-marquee { display: none; }
+    .hero-motion.rich .hm-signal { display: flex; }
+    .hero-motion.rich .hm-typed { display: flex; }
+    .hero-motion.rich .hm-marquee { display: block; }
+
+    /* Waveform de voz que "fala" a headline */
+    .hm-signal {
+      align-items: center;
+      gap: 12px;
+      margin: 26px 0 0 18%;
+      opacity: 0;
+    }
+    .hero-motion.play .hm-signal { animation: hm-rise 0.7s cubic-bezier(0.23, 1, 0.32, 1) 0.5s forwards; }
+    .hm-rec-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #FF3B30;
+      box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.22);
+      animation: hm-blink 1.2s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    .hm-bars { display: flex; align-items: center; gap: 3px; height: 22px; }
+    .hm-bars i {
+      width: 3px; height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #9DB4FF, #2346FF);
+      transform-origin: 50% 50%;
+      animation: hm-bar 1.15s ease-in-out infinite;
+    }
+    @keyframes hm-bar {
+      0%, 100% { transform: scaleY(0.22); opacity: 0.5; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Transcrição ao vivo (typewriter) */
+    .hm-typed {
+      align-items: baseline;
+      gap: 0;
+      margin: 18px 0 0 18%;
+      font: 500 13px/1.6 var(--font-mono);
+      color: rgba(255, 255, 255, 0.72);
+      opacity: 0;
+    }
+    .hero-motion.play .hm-typed { animation: hm-rise 0.7s cubic-bezier(0.23, 1, 0.32, 1) 0.72s forwards; }
+    .hm-typed .hm-caret {
+      display: inline-block;
+      width: 2px; height: 15px;
+      margin-left: 6px;
+      background: #5E8CFF;
+      vertical-align: -2px;
+      animation: hm-blink 0.9s steps(1) infinite;
+    }
+
+    /* Marquee ticker na base do hero */
+    .hm-marquee {
+      position: relative;
+      overflow: hidden;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 12px 0;
+      margin-top: 26px;
+      white-space: nowrap;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+      mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    }
+    .hm-marquee-track {
+      display: inline-flex;
+      gap: 34px;
+      padding-right: 34px;
+      font: 500 12px/1 var(--font-mono);
+      letter-spacing: 0.18em;
+      color: rgba(255, 255, 255, 0.5);
+      animation: hm-marquee 28s linear infinite;
+    }
+    .hm-marquee-track span { white-space: nowrap; }
+    .hm-marquee-track .sep { color: #2346FF; }
+    @keyframes hm-marquee { to { transform: translateX(-50%); } }
+
+    /* Grain vivo (roda entre quadros de ruído) */
+    @keyframes hm-grain-shift {
+      0% { transform: translate3d(0, 0, 0); }
+      25% { transform: translate3d(-2%, 1%, 0); }
+      50% { transform: translate3d(1%, -2%, 0); }
+      75% { transform: translate3d(-1%, 2%, 0); }
+      100% { transform: translate3d(0, 0, 0); }
+    }
+    .hero-motion.rich .hm-grain { animation: hm-grain-shift 1.4s steps(6) infinite; }
+
+    /* Glitch RGB split ocasional na linha 2 */
+    @keyframes hm-glitch {
+      0%, 84%, 100% { text-shadow: none; }
+      86% { text-shadow: 3px 0 #FF3B30, -3px 0 #5E8CFF; }
+      88% { text-shadow: -3px 0 #FF3B30, 3px 0 #5E8CFF; }
+      90% { text-shadow: none; }
+    }
+    .hero-motion.rich .hm-line.l2 {
+      animation:
+        hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) 0.24s forwards,
+        hm-glitch 5s steps(1) 2.5s infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero-motion.rich .hm-signal, .hero-motion.rich .hm-typed { animation: none; opacity: 1; }
+      .hm-bars i, .hm-marquee-track, .hero-motion.rich .hm-grain, .hm-typed .hm-caret { animation: none; }
+      .hero-motion.rich .hm-line.l2 { animation: hm-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) 0.24s forwards; }
+    }
+
+    /* HERO SECTION (Adapta-se aos 3 Exemplos de Layout) */
+    .hero {
+      padding: 52px 0 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 28px;
+    }
+    body[data-layout="split"] .hero-top {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 40px;
+      align-items: center;
+      text-align: left;
+      width: 100%;
+    }
+    body[data-layout="split"] .hero-top .hero-pills,
+    body[data-layout="split"] .hero-top .hero-ctas {
+      justify-content: flex-start;
+    }
+    .hero-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      max-width: 920px;
+    }
+    body[data-layout="split"] .hero-top { max-width: none; }
+    .hero-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+    .hero-sub {
+      font-size: clamp(16px, 1.4vw, 19px);
+      line-height: 1.6;
+      color: var(--sta-muted);
+      max-width: 760px;
+      margin: 14px 0 0;
+    }
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 6px;
+    }
+
+    /* SIMULADOR INTERATIVO DA PÍLULA DO OVERLAY (F9) */
+    .overlay-simulator {
+      width: 100%;
+      max-width: 860px;
+      padding: 22px 26px;
+      border-radius: var(--radius-lg);
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      text-align: left;
+    }
+    .sim-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    /* A Pílula Real do Overlay (idêntica a src/renderer/overlay/overlay.html) */
+    .sta-bubble {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      height: 48px;
+      padding: 0 18px 0 14px;
+      border-radius: var(--radius-pill);
+      background: var(--sta-panel);
+      color: #FFFFFF;
+      box-shadow: var(--shadow-pill);
+      user-select: none;
+      transition: transform .16s ease, box-shadow .16s ease;
+    }
+    .sta-bubble.recording {
+      box-shadow: 0 10px 30px -6px rgba(255, 59, 48, 0.45), 0 0 0 1.5px rgba(255, 59, 48, 0.7) inset;
+    }
+    .sta-bubble .rec-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--sta-onair);
+      box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.22);
+      animation: pulse 1.2s infinite;
+      flex-shrink: 0;
+    }
+    .sta-bubble .spin-ring {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-top-color: var(--sta-cobalt);
+      animation: spin .7s linear infinite;
+      flex-shrink: 0;
+    }
+    .sta-bubble .ok-badge {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--sta-ok);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .sta-bubble canvas {
+      width: 120px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+    .sta-bubble .time {
+      font: 500 13px/1 var(--font-mono);
+      color: rgba(255, 255, 255, 0.85);
+      min-width: 72px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sta-bubble .lock-tag {
+      font: 500 10px/1 var(--font-mono);
+      letter-spacing: 0.1em;
+      color: #FF6961;
+    }
+    .sta-bubble .state-label {
+      font-weight: 500;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .sim-editor {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--sta-soft);
+      border: 1px solid var(--sta-line);
+      font-size: 14px;
+      line-height: 22px;
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .sim-editor-text {
+      color: var(--sta-ink);
+    }
+    .sim-cursor {
+      display: inline-block;
+      width: 2px;
+      height: 16px;
+      background: var(--sta-cobalt);
+      vertical-align: middle;
+      margin-left: 2px;
+      animation: pulse 1s infinite;
+    }
+
+    /* PALCO DE MÍDIA HERO (VÍDEOS GIF & CAPTURAS REAIS) */
+    .media-stage {
+      width: 100%;
+      padding: 24px;
+      border-radius: var(--radius-lg);
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .stage-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .stage-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .stage-pills button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--sta-line);
+      background: var(--sta-soft);
+      font: 500 12px/1 var(--font-mono);
+      color: var(--sta-muted);
+      transition: all .15s ease;
+    }
+    .stage-pills button:hover {
+      color: var(--sta-ink);
+    }
+    .stage-pills button[aria-selected="true"] {
+      background: var(--sta-cobalt);
+      border-color: var(--sta-cobalt);
+      color: #FFFFFF;
+    }
+    .stage-frame {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--sta-line);
+      background: #0B0C10;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .stage-frame img {
+      width: 100%;
+      max-height: 640px;
+      object-fit: contain;
+    }
+    .stage-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--sta-muted);
+    }
+
+    /* SEÇÕES GERAIS */
+    .section {
+      padding: 56px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .section-head-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 720px;
+    }
+
+    /* BENTO GRID DE FUNCIONALIDADES COM FOTOS REAIS */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+    }
+    .bento-card {
+      padding: 28px;
+      border-radius: 22px;
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+    .bento-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--sta-cobalt);
+      box-shadow: var(--shadow-pop);
+    }
+    .bento-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .bento-card p {
+      margin: 0;
+      color: var(--sta-muted);
+      font-size: 14px;
+      line-height: 22px;
+    }
+    .bento-img-wrap {
+      margin-top: auto;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--sta-line);
+      background: var(--sta-soft);
+    }
+    .bento-img-wrap img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* ARQUITETURA & FLUXO GITHUB */
+    .arch-box {
+      padding: 36px;
+      border-radius: var(--radius-lg);
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .pipe-step {
+      padding: 22px;
+      border-radius: 16px;
+      background: var(--sta-soft);
+      border: 1px solid var(--sta-line);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pipe-step h3 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .pipe-step p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--sta-muted);
+    }
+    .code-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .code-card {
+      padding: 22px;
+      border-radius: 16px;
+      background: #0E0F13;
+      border: 1px solid #262932;
+      color: #F4F5F7;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .code-card pre {
+      margin: 0;
+      font: 400 12.5px/20px var(--font-mono);
+      color: #D4D7E0;
+      overflow-x: auto;
+    }
+    .code-card .hl-blue { color: #6889FF; }
+    .code-card .hl-green { color: #34D399; }
+    .code-card .hl-muted { color: #7C8292; }
+
+    /* DESIGN SYSTEM: TIPOGRAFIA, CORES & TEMÁTICAS */
+    .ds-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    .ds-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .ds-card {
+      padding: 28px;
+      border-radius: 18px;
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .swatch-hero {
+      padding: 26px;
+      border-radius: 18px;
+      color: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--sta-line);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .type-row {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      align-items: center;
+      gap: 24px;
+      padding: 20px 26px;
+      border-radius: 14px;
+      background: var(--sta-surface);
+      border: 1px solid var(--sta-line);
+    }
+
+    /* FOOTER */
+    .site-footer {
+      margin-top: 40px;
+      padding: 40px 0 60px;
+      border-top: 1px solid var(--sta-line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--sta-muted);
+    }
+
+    @media (max-width: 1024px) {
+      .bento-grid, .pipeline-grid, .code-split, .ds-grid-2, .ds-grid-3,
+      body[data-layout="split"] .hero-top {
+        grid-template-columns: 1fr;
+      }
+      .type-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body data-layout="centered">
+
+  <!-- SVG Symbols oficiais do projeto (assets/icon.svg) -->
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="sta-logo" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="50" fill="#0B0B0D"/>
+      <path d="M30 28h40a9 9 0 0 1 9 9v22a9 9 0 0 1-9 9H48l-13 11V68h-5a9 9 0 0 1-9-9V37a9 9 0 0 1 9-9z" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M38 44v8M46 39v18M54 42v12M62 46v4" stroke="#3B7BFF" stroke-width="4.5" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+
+  <div class="container">
+    <!-- NAVBAR FLUTUANTE EM FORMATO DE PÍLULA -->
+    <div class="nav-wrap">
+      <header class="navbar">
+        <a href="#" class="nav-logo">
+          <svg><use href="#sta-logo"/></svg>
+          <span>SpeakToAll</span>
+          <span class="pill ok" style="height:24px;padding:0 10px">
+            <span class="dot"></span>
+            v0.1.12 · MIT
+          </span>
+        </a>
+
+        <nav class="nav-links" aria-label="Navegação Principal">
+          <a href="#vitrine" class="active">Vídeos & Demos</a>
+          <a href="#funcionalidades">Funcionalidades</a>
+          <a href="#arquitetura">Arquitetura & GitHub</a>
+          <a href="#plugins-obsidian">Obsidian & Plugins</a>
+          <a href="#design-system" onclick="switchPage('ds')">Design System</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button type="button" class="btn-pill sm" id="theme-toggle-btn" onclick="toggleTheme()" title="Alternar entre Tema Claro e Escuro">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <span id="theme-toggle-label">Tema Claro</span>
+          </button>
+          <a href="https://github.com/LucasTrombiniBatista/SpeakToAll" target="_blank" rel="noopener" class="btn-pill sm">
+            <svg viewBox="0 0 24 24"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+            <span>GitHub</span>
+          </a>
+          <a href="https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest" target="_blank" rel="noopener" class="btn-pill sm primary">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            <span>Baixar .exe</span>
+          </a>
+        </div>
+      </header>
+    </div>
+
+    <!-- =====================================================================
+         LANDING PAGE INTERATIVA & GITHUB
+         ===================================================================== -->
+    <main id="view-landing">
+
+      <!-- HERO MOTION — FULLBLEED (voz → texto, vidro cobalto que se expande) -->
+      <section class="hero-motion play rich" id="hero-motion">
+        <div class="hm-blob" aria-hidden="true"></div>
+        <div class="hm-grain" aria-hidden="true"></div>
+
+        <div class="hm-stage">
+          <h1 class="hm-headline" id="hm-headline">
+            <span class="hm-line l1" id="hm-l1"><span class="accent">SUA VOZ.</span></span>
+            <span class="hm-line l2" id="hm-l2"><span class="accent">VIRA TEXTO.</span></span>
+            <span class="hm-line l3" id="hm-l3">SEM SAIR DO PC.</span>
+          </h1>
+
+          <p class="hm-sub" id="hero-subtitle">
+            App desktop open source para Windows que transcreve sua voz <strong>offline</strong> e digita o resultado onde o cursor estiver. Segure <kbd>F9</kbd>, fale e solte — notas pesquisáveis, gravação de reuniões, plugins e sync com o Obsidian.
+          </p>
+
+          <!-- Sinal de voz → texto (waveform) + transcrição ao vivo -->
+          <div class="hm-signal" aria-hidden="true">
+            <span class="hm-rec-dot"></span>
+            <span class="hm-bars" id="hm-bars"></span>
+          </div>
+          <p class="hm-typed" aria-live="off">
+            <span id="hm-typed-text"></span><span class="hm-caret" aria-hidden="true"></span>
+          </p>
+
+          <!-- Seta desenhada à mão apontando para a headline -->
+          <svg class="hm-arrow" viewBox="0 0 130 100" fill="none" aria-hidden="true">
+            <path d="M124 8C92 24 56 46 26 84" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+            <path d="M26 84L64 74" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+            <path d="M26 84L36 48" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <div class="hm-bottom">
+          <div class="hm-actions">
+            <!-- Ícones em formato de pílula -->
+            <div class="hero-pills">
+              <span class="pill onair">
+                <span class="dot"></span>
+                <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+                ON AIR · SEGURE [F9] PARA FALAR
+              </span>
+              <span class="pill">
+                <span class="dot" style="background:#3B7BFF"></span>
+                <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                100% OFFLINE · FASTER-WHISPER (INT8)
+              </span>
+              <span class="pill">
+                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                WIN32 SENDINPUT · EM QUALQUER JANELA
+              </span>
+            </div>
+
+            <div class="hero-ctas">
+              <a href="https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest" target="_blank" rel="noopener" class="btn-pill primary">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                <span>Baixar SpeakToAll Setup 0.1.12.exe</span>
+                <span class="btn-tag">Win 10/11 x64</span>
+              </a>
+              <a href="https://github.com/LucasTrombiniBatista/SpeakToAll" target="_blank" rel="noopener" class="btn-pill">
+                <svg viewBox="0 0 24 24"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+                <span>Ver Código no GitHub</span>
+                <span class="mono muted">LucasTrombiniBatista/SpeakToAll</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="hm-foot">
+            <span class="mono">DESKTOP OPEN SOURCE · WINDOWS 10/11 x64 · MIT · github.com/LucasTrombiniBatista/SpeakToAll</span>
+            <span class="hm-scroll" aria-hidden="true"></span>
+          </div>
+        </div>
+
+        <!-- Marquee ticker na base do hero -->
+        <div class="hm-marquee" aria-hidden="true">
+          <div class="hm-marquee-track" id="hm-marquee-track"></div>
+        </div>
+      </section>
+
+      <!-- HERO SECTION (simulador + palco de mídia) -->
+      <section class="hero">
+        <div class="hero-top">
+
+          <!-- SIMULADOR AO VIVO DA PÍLULA DO OVERLAY (F9) -->
+          <div class="overlay-simulator" id="sim-card">
+            <div class="sim-bar">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span class="eyebrow">SIMULADOR INTERATIVO DA PÍLULA · OVERLAY</span>
+                <span class="mono muted">(Segure <kbd>F9</kbd> ou clique abaixo para testar os 4 estados reais)</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="pill onair-soft" onclick="setSimState('recording')">● Gravando</button>
+                <button type="button" class="pill" onclick="setSimState('locked')">🔒 Travado</button>
+                <button type="button" class="pill cobalt" onclick="setSimState('transcribing')">⟳ Transcrevendo</button>
+                <button type="button" class="pill ok" onclick="setSimState('done')">✓ Inserido</button>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+              <!-- A Pílula Real do SpeakToAll -->
+              <div class="sta-bubble recording" id="live-bubble">
+                <span class="rec-dot" id="b-rec"></span>
+                <span class="spin-ring" id="b-spin" hidden></span>
+                <span class="ok-badge" id="b-ok" hidden>
+                  <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <canvas id="b-wave" width="120" height="28"></canvas>
+                <span class="time" id="b-time">00:03.420</span>
+                <span class="lock-tag" id="b-lock" hidden>TRAVADO</span>
+                <span class="state-label" id="b-label" hidden></span>
+              </div>
+
+              <div class="mono muted" style="font-size:12px">
+                focusable: <strong>false</strong> · 16 kHz PCM Mono · <span style="color:var(--sta-ok)">faster-whisper int8</span>
+              </div>
+            </div>
+
+            <div class="sim-editor">
+              <div class="sim-editor-text">
+                <span id="sim-typed-text">Combinamos testar o modelo large-v3-turbo como padrão e enviar as notas para o vault do Obsidian.</span><span class="sim-cursor"></span>
+              </div>
+              <span class="pill" style="height:24px;padding:0 10px">SendInput · Ctrl+V</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PALCO DE VÍDEOS/GIFS E FOTOS REAIS (docs/media/*) -->
+        <div class="media-stage" id="vitrine">
+          <div class="stage-header">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <span class="pill onair" id="stage-live-pill">
+                <span class="dot"></span>
+                VÍDEO / GIF EM EXECUÇÃO
+              </span>
+              <strong id="stage-title" style="font-size:15px">Ditado Global com F9 (docs/media/ditado.gif)</strong>
+            </div>
+
+            <!-- Botões em Pílula para alternar entre os 3 vídeos/GIFs e a captura principal -->
+            <div class="stage-pills" role="tablist" aria-label="Galeria de Vídeos e Demos">
+              <button type="button" role="tab" aria-selected="true" onclick="selectStageMedia('ditado', this)">
+                ▶ 1. Ditado Global (ditado.gif)
+              </button>
+              <button type="button" role="tab" aria-selected="false" onclick="selectStageMedia('tour', this)">
+                ▶ 2. Tour pelas 5 Abas (tour.gif)
+              </button>
+              <button type="button" role="tab" aria-selected="false" onclick="selectStageMedia('tema', this)">
+                ▶ 3. Tema Claro & Escuro (tema.gif)
+              </button>
+              <button type="button" role="tab" aria-selected="false" onclick="selectStageMedia('notes', this)">
+                🖼️ 4. Notas & IA (HD PNG)
+              </button>
+            </div>
+          </div>
+
+          <div class="stage-frame">
+            <img id="stage-media-img" src="../docs/media/ditado.gif" alt="Demonstração em vídeo do SpeakToAll">
+          </div>
+
+          <div class="stage-caption">
+            <span id="stage-desc">Segurando F9: a pílula grava sem tirar o foco da janela ativa, transcreve localmente via faster-whisper e digita o texto onde o cursor está.</span>
+            <span class="mono">Fonte real: <code id="stage-path">docs/media/ditado.gif</code></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- BENTO GRID: FUNCIONALIDADES COM FOTOS SINCRONIZADAS AO TEMA E ÍCONES EM PÍLULA -->
+      <section class="section" id="funcionalidades">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="eyebrow">VITRINE DO PRODUTO · ÍCONES EM PÍLULA & CAPTURAS REAIS</span>
+            <h2 class="display-h1">Cinco ferramentas nativas em uma única janela leve</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="pill cobalt">
+              <span class="dot"></span>
+              As fotos abaixo alternam automaticamente entre Light e Dark
+            </span>
+          </div>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Card 1: Notas & IA -->
+          <article class="bento-card">
+            <div class="bento-top">
+              <span class="pill cobalt">
+                <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                NOTAS PESQUISÁVEIS + CHAT IA
+              </span>
+              <span class="mono muted">.txt · .md · .srt</span>
+            </div>
+            <h3 class="display-h2">Todo ditado, áudio ou reunião vira nota estruturada</h3>
+            <p>
+              Busca instantânea, filtro por origem (Ditado, Importadas, Reuniões), resumo e chat sobre a nota usando IA local (<strong>Ollama</strong>, <strong>LM Studio</strong>) ou na nuvem (OpenAI, Groq, OpenRouter).
+            </p>
+            <div class="bento-img-wrap">
+              <img data-theme-img="notes" src="../docs/media/notes-dark.png" alt="Tela de Notas do SpeakToAll">
+            </div>
+          </article>
+
+          <!-- Card 2: Reunião (WASAPI Loopback + Mic) -->
+          <article class="bento-card">
+            <div class="bento-top">
+              <span class="pill onair-soft">
+                <span class="dot"></span>
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+                REUNIÃO · WASAPI LOOPBACK + MICROFONE
+              </span>
+              <span class="mono muted">Teams · Meet · Zoom · Até 4h</span>
+            </div>
+            <h3 class="display-h2">Grava o áudio do sistema e a sua voz simultaneamente</h3>
+            <p>
+              Combina o loopback WASAPI do Windows com o seu microfone no mesmo <code>AudioWorklet</code>. Ao encerrar, transcreve toda a conversa com marcações de tempo precisas.
+            </p>
+            <div class="bento-img-wrap">
+              <img data-theme-img="meeting" src="../docs/media/meeting-dark.png" alt="Tela de Gravação de Reunião do SpeakToAll">
+            </div>
+          </article>
+
+          <!-- Card 3: Importar Áudio & Vídeo -->
+          <article class="bento-card">
+            <div class="bento-top">
+              <span class="pill cobalt">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                IMPORTAR ÁUDIO & VÍDEO · STREAMING
+              </span>
+              <span class="mono muted">MP3 · WAV · M4A · MP4</span>
+            </div>
+            <h3 class="display-h2">Fila de arquivos com transcrição aparecendo ao vivo</h3>
+            <p>
+              Decodifica e reamostra para 16 kHz mono via <code>OfflineAudioContext</code>, enviando para <code>server.py --file</code>. A nota é criada na hora e recebe segmentos a cada ~4 segundos.
+            </p>
+            <div class="bento-img-wrap">
+              <img data-theme-img="import" src="../docs/media/import-dark.png" alt="Tela de Importação de Áudio do SpeakToAll">
+            </div>
+          </article>
+
+          <!-- Card 4: Plugins & Configurações -->
+          <article class="bento-card" id="plugins-obsidian">
+            <div class="bento-top">
+              <span class="pill ok">
+                <span class="dot"></span>
+                <svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
+                LOJA DE PLUGINS & INTEGRAÇÃO OBSIDIAN
+              </span>
+              <span class="mono muted">plugins.json · Vault .md</span>
+            </div>
+            <h3 class="display-h2">Ecossistema de plugins no GitHub e envio direto ao Obsidian</h3>
+            <p>
+              Estenda o ditado com <code>addTextProcessor</code> ou publique na loja via Release no GitHub. Envie notas ao seu vault do Obsidian com título, pasta e tags sugeridos pela IA a partir do que já existe no vault.
+            </p>
+            <div class="bento-img-wrap">
+              <img data-theme-img="plugins" src="../docs/media/plugins-dark.png" alt="Tela de Plugins do SpeakToAll">
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ARQUITETURA & VINCULAÇÃO COMPLETA AO GITHUB -->
+      <section class="section" id="arquitetura">
+        <div class="arch-box">
+          <div class="section-head">
+            <div class="section-head-left">
+              <span class="eyebrow">ARQUITETURA & PROCESSO VINCULADO AO GITHUB · OPEN SOURCE</span>
+              <h2 class="display-h1">Da tecla F9 ao texto injetado: transparente e auditável</h2>
+            </div>
+            <a href="https://github.com/LucasTrombiniBatista/SpeakToAll/blob/main/docs/arquitetura.md" target="_blank" rel="noopener" class="btn-pill sm">
+              <span>Ler docs/arquitetura.md no GitHub</span>
+              <svg viewBox="0 0 24 24"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+            </a>
+          </div>
+
+          <div class="pipeline-grid">
+            <div class="pipe-step">
+              <span class="pill onair-soft" style="align-self:flex-start"><span class="dot"></span>01 · HOOK & OVERLAY</span>
+              <h3>uiohook-napi + AudioWorklet</h3>
+              <p>Observa o atalho global (1 a 3 teclas) sem bloquear o sistema. A janela overlay abre com <code>showInactive()</code>, corta silêncios e reabre o mic sem processamento se o Discord estiver em call.</p>
+            </div>
+            <div class="pipe-step">
+              <span class="pill cobalt" style="align-self:flex-start"><span class="dot"></span>02 · MOTOR LOCAL</span>
+              <h3>faster-whisper (Python PSF)</h3>
+              <p>Mantém o modelo CTranslate2 (<code>int8</code>) aquecido na memória em <code>127.0.0.1</code>. Usa <code>python.exe</code> assinado pela PSF para rodar sem bloqueios do Windows 11 Smart App Control.</p>
+            </div>
+            <div class="pipe-step">
+              <span class="pill ok" style="align-self:flex-start"><span class="dot"></span>03 · PLUGINS & INJEÇÃO</span>
+              <h3>cleanTranscript + SendInput</h3>
+              <p>Limpa tags de silêncio, encadeia os processadores dos plugins instalados e injeta via PowerShell persistente (<code>Ctrl+V</code> restaurando o clipboard em 350 ms ou digitação Unicode).</p>
+            </div>
+            <div class="pipe-step">
+              <span class="pill" style="align-self:flex-start"><span class="dot"></span>04 · GITHUB RELEASES</span>
+              <h3>Auto-Update & Catálogo JSON</h3>
+              <p>Novas releases no GitHub são baixadas em silêncio pelo <code>electron-updater</code>. A loja de plugins lê <code>plugins.json</code> do repositório e instala assets direto das Releases de cada autor.</p>
+            </div>
+          </div>
+
+          <div class="code-split">
+            <div class="code-card">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="pill cobalt" style="height:24px">DESENVOLVIMENTO & BUILD (Node.js 20+)</span>
+                <span class="mono muted">github.com/LucasTrombiniBatista/SpeakToAll</span>
+              </div>
+              <pre><span class="hl-muted"># Clonar e rodar localmente</span>
+<span class="hl-blue">git clone</span> https://github.com/LucasTrombiniBatista/SpeakToAll.git
+<span class="hl-blue">cd</span> SpeakToAll
+<span class="hl-blue">npm install</span>
+<span class="hl-green">npm start</span>          <span class="hl-muted"># Abre o app (baixa runtime faster-whisper na 1ª vez)</span>
+<span class="hl-green">npm test</span>           <span class="hl-muted"># Executa a suíte com node --test</span>
+<span class="hl-green">npm run dist</span>       <span class="hl-muted"># Empacota instalador NSIS (SpeakToAll Setup.exe)</span></pre>
+            </div>
+
+            <div class="code-card">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="pill ok" style="height:24px"><span class="dot"></span>API DE PLUGINS & FRONTMATTER OBSIDIAN</span>
+                <span class="mono muted">docs/plugins.md · docs/integracoes.md</span>
+              </div>
+              <pre><span class="hl-muted">// Criar um plugin para a Loja do GitHub (main.js)</span>
+module.exports = ({ <span class="hl-blue">Plugin</span> }) => <span class="hl-blue">class</span> MeuPlugin <span class="hl-blue">extends</span> Plugin {
+  <span class="hl-blue">async</span> <span class="hl-green">onload</span>() {
+    <span class="hl-blue">this</span>.addTextProcessor((text) =>
+      text.replace(<span class="hl-green">/\bjava script\b/gi</span>, <span class="hl-green">'JavaScript'</span>)
+    );
+    <span class="hl-blue">this</span>.registerEvent(<span class="hl-green">'note:created'</span>, (note) => console.log(note.id));
+  }
+};</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- =====================================================================
+         DESIGN SYSTEM: TIPOGRAFIA, CORES & TEMÁTICAS
+         ===================================================================== -->
+    <section id="view-ds" class="section" hidden>
+      <div class="section-head">
+        <div class="section-head-left">
+          <span class="eyebrow">DESIGN SYSTEM · TIPOGRAFIA, CORES & TEMÁTICAS</span>
+          <h1 class="display-h1">01. Tipografia, Paletas Semânticas & Componentes</h1>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="button" class="btn-pill sm primary" onclick="switchPage('landing')">
+            <span>Voltar para a Landing Page →</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. Famílias Tipográficas -->
+      <div class="ds-grid-2">
+        <div class="ds-card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="pill cobalt">--FONT-SANS · INTERFACE & DISPLAY</span>
+            <span class="pill">Pesos: 400 · 500 · 600 · 800</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:24px">
+            <span style="font:800 84px/1 var(--font-sans);letter-spacing:-0.04em">Aa</span>
+            <div>
+              <h3 class="display-h2">Geist Sans</h3>
+              <p class="muted" style="margin:6px 0 0;font-size:14px">
+                Títulos em <strong>ExtraBold 800</strong> com <code>letter-spacing: -0.035em</code> (classe <code>.display</code>) para voz visual limpa e contida. Corpo em Regular 400 (14px/20px na UI, 16px/26px em notas).
+              </p>
+            </div>
+          </div>
+          <div class="mono" style="padding-top:8px;border-top:1px solid var(--sta-line)">
+            ABCDEFGHIJKLMNOPQRSTUVWXYZ · abcdefghijklmnopqrstuvwxyz · 0123456789
+          </div>
+        </div>
+
+        <div class="ds-card" style="background:#14161C;color:#F4F5F7;border-color:#262932">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="pill" style="background:#1B1E26;border-color:#262932;color:#9A9EAA">--FONT-MONO · HOTKEYS, TIMERS & PÍLULAS</span>
+            <span class="pill" style="background:#1B1E26;border-color:#262932;color:#F4F5F7">400 · 500 · tabular-nums</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:24px">
+            <span style="font:500 80px/1 var(--font-mono);letter-spacing:-0.04em;color:#3B7BFF">F9</span>
+            <div>
+              <h3 class="display-h2" style="font-family:var(--font-mono);font-weight:500">Geist Mono</h3>
+              <p style="margin:6px 0 0;font-size:14px;color:#9A9EAA">
+                Usada em cronômetros tabulares (<code>00:04.320</code>), teclas <kbd style="background:#1B1E26;border-color:#262932;color:#fff">F9</kbd>, pílulas de status do motor faster-whisper e eyebrows em caixa alta (<code>+0.12em</code>).
+              </p>
+            </div>
+          </div>
+          <div class="mono" style="padding-top:8px;border-top:1px solid #262932;color:#6889FF">
+            00:12.480 · [F9] · fw-large-v3-turbo · 16kHz PCM Mono · SendInput()
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Escala Tipográfica -->
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="type-row">
+          <div>
+            <span class="pill cobalt">.display-hero</span>
+            <div class="mono muted" style="margin-top:6px">Geist ExtraBold 800 · 64px / 68px · -0.035em</div>
+          </div>
+          <div style="font:800 44px/48px var(--font-sans);letter-spacing:-0.035em">Fale. Vira texto. Em qualquer lugar.</div>
+        </div>
+        <div class="type-row">
+          <div>
+            <span class="pill">.page-head h1 · .display</span>
+            <div class="mono muted" style="margin-top:6px">Geist ExtraBold 800 · 40px / 44px · -0.035em</div>
+          </div>
+          <div style="font:800 34px/38px var(--font-sans);letter-spacing:-0.035em">Ditado global offline para Windows.</div>
+        </div>
+        <div class="type-row">
+          <div>
+            <span class="pill onair-soft"><span class="dot"></span>.meeting-clock</span>
+            <div class="mono muted" style="margin-top:6px">Geist Mono 500 · 48px / 52px · tabular-nums</div>
+          </div>
+          <div style="font:500 38px/42px var(--font-mono);letter-spacing:-0.02em">00:42:18.400</div>
+        </div>
+      </div>
+
+      <!-- 3. Cores de Destaque & Regra Semântica -->
+      <div class="ds-grid-3">
+        <div class="swatch-hero" style="background:#2346FF">
+          <div style="display:flex;justify-content:space-between">
+            <span class="mono">--sta-cobalt</span>
+            <span class="mono" style="background:rgba(0,0,0,.25);padding:2px 10px;border-radius:999px">#2346FF</span>
+          </div>
+          <h3 class="display-h2">Cobalt Action</h3>
+          <p style="margin:0;font-size:13px;opacity:.9">Ação primária, botão de download, foco (:focus-visible), seleção de nota ativa e ondas sonoras da logo.</p>
+        </div>
+
+        <div class="swatch-hero" style="background:#FF3B30">
+          <div style="display:flex;justify-content:space-between">
+            <span class="mono">--sta-onair</span>
+            <span class="mono" style="background:rgba(0,0,0,.25);padding:2px 10px;border-radius:999px">#FF3B30</span>
+          </div>
+          <h3 class="display-h2">On Air Recording</h3>
+          <p style="margin:0;font-size:13px;opacity:.9"><strong>Regra da marca:</strong> o vermelho SÓ aparece quando algo está gravando (pílula F9, reunião ativa e bandeja).</p>
+        </div>
+
+        <div class="swatch-hero" style="background:#16A34A">
+          <div style="display:flex;justify-content:space-between">
+            <span class="mono">--sta-ok</span>
+            <span class="mono" style="background:rgba(0,0,0,.25);padding:2px 10px;border-radius:999px">#16A34A</span>
+          </div>
+          <h3 class="display-h2">Engine Ready & Done</h3>
+          <p style="margin:0;font-size:13px;opacity:.9">Motor faster-whisper pronto na memória, check ✓ de texto inserido no cursor e nota sincronizada no Obsidian.</p>
+        </div>
+      </div>
+
+      <!-- 4. Comparativo de Paletas: Tema Claro vs Tema Escuro -->
+      <div class="ds-grid-2">
+        <div class="ds-card" style="background:#FFFFFF;color:#0E0F13;border-color:#E6E7EB">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="mono" style="color:#6B6F7B">TEMA CLARO · PAPEL & TINTA (:root)</span>
+            <span class="pill" style="background:#F4F5F7;border-color:#E6E7EB;color:#0E0F13">color-scheme: light</span>
+          </div>
+          <div class="swatch-row" style="background:#FFFFFF;border-color:#E6E7EB"><span>--sta-bg / --sta-surface (Papel)</span><span class="mono">#FFFFFF</span></div>
+          <div class="swatch-row" style="background:#F4F5F7;border-color:#E6E7EB"><span>--sta-soft (Sidebar & Superfícies)</span><span class="mono">#F4F5F7</span></div>
+          <div class="swatch-row" style="background:#E6E7EB;border-color:#E6E7EB"><span>--sta-line (Bordas 1px)</span><span class="mono">#E6E7EB</span></div>
+          <div class="swatch-row" style="background:#6B6F7B;color:#FFFFFF"><span>--sta-muted (Grafite · Secundário)</span><span class="mono">#6B6F7B</span></div>
+          <div class="swatch-row" style="background:#0E0F13;color:#FFFFFF"><span>--sta-ink (Tinta Principal)</span><span class="mono">#0E0F13</span></div>
+        </div>
+
+        <div class="ds-card" style="background:#14161C;color:#F4F5F7;border-color:#262932">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="mono" style="color:#9A9EAA">TEMA ESCURO · ESTÚDIO NOTURNO ([data-sta-theme="Dark"])</span>
+            <span class="pill" style="background:#1B1E26;border-color:#262932;color:#F4F5F7">color-scheme: dark</span>
+          </div>
+          <div class="swatch-row" style="background:#0E0F13;border-color:#262932"><span>--sta-bg (Fundo Noturno)</span><span class="mono">#0E0F13</span></div>
+          <div class="swatch-row" style="background:#14161C;border-color:#262932"><span>--sta-surface / --sta-panel (Pílula & Cartões)</span><span class="mono">#14161C</span></div>
+          <div class="swatch-row" style="background:#1B1E26;border-color:#262932"><span>--sta-soft (Sidebar & Superfícies)</span><span class="mono">#1B1E26</span></div>
+          <div class="swatch-row" style="background:#262932;border-color:#262932"><span>--sta-line (Bordas 1px)</span><span class="mono">#262932</span></div>
+          <div class="swatch-row" style="background:#F4F5F7;color:#0E0F13"><span>--sta-ink (Texto Principal Claro)</span><span class="mono">#F4F5F7</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="site-footer">
+      <div style="display:flex;align-items:center;gap:12px">
+        <svg width="28" height="28"><use href="#sta-logo"/></svg>
+        <strong>SpeakToAll</strong>
+        <span>· Fale. Vira texto. Em qualquer lugar.</span>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        <a href="https://github.com/LucasTrombiniBatista/SpeakToAll" target="_blank" rel="noopener">Repositório GitHub</a>
+        <a href="https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest" target="_blank" rel="noopener">Releases (.exe)</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    // Alternância de seção: Landing Page | Design System
+    function switchPage(page) {
+      const isLanding = page === 'landing';
+      document.getElementById('view-landing').hidden = !isLanding;
+      document.getElementById('view-ds').hidden = isLanding;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Sincronização de Tema Claro / Escuro + Troca automática das fotos reais (docs/media/*-dark.png vs *-light.png)
+    let currentMediaKey = 'ditado';
+    function setTheme(mode) {
+      const html = document.documentElement;
+      html.setAttribute('data-sta-theme', mode);
+      const isDark = mode === 'Dark';
+      document.getElementById('theme-toggle-label').textContent = isDark ? 'Tema Claro' : 'Tema Escuro';
+      const suffix = isDark ? 'dark' : 'light';
+      document.querySelectorAll('[data-theme-img]').forEach((img) => {
+        const key = img.getAttribute('data-theme-img');
+        img.src = `../docs/media/${key}-${suffix}.png`;
+      });
+      if (currentMediaKey === 'notes') {
+        document.getElementById('stage-media-img').src = `../docs/media/notes-${suffix}.png`;
+        document.getElementById('stage-path').textContent = `docs/media/notes-${suffix}.png`;
+      }
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-sta-theme');
+      setTheme(cur === 'Dark' ? 'Light' : 'Dark');
+    }
+
+    // ---- EXEMPLO 4: waveform de voz + transcrição ao vivo + marquee ----
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function buildBars() {
+      const host = document.getElementById('hm-bars');
+      if (!host || host.childElementCount) return;
+      const N = 26;
+      for (let i = 0; i < N; i++) {
+        const b = document.createElement('i');
+        b.style.animationDelay = (Math.random() * 1.1).toFixed(2) + 's';
+        b.style.animationDuration = (0.8 + Math.random() * 0.7).toFixed(2) + 's';
+        host.appendChild(b);
+      }
+    }
+
+    function buildMarquee() {
+      const track = document.getElementById('hm-marquee-track');
+      if (!track || track.childElementCount) return;
+      const items = [
+        'FALE', 'VIRA TEXTO', 'EM QUALQUER LUGAR', '100% OFFLINE', 'FASTER-WHISPER',
+        'WIN32 SENDINPUT', 'OBSIDIAN SYNC', 'PLUGINS', 'REUNIÕES', 'IMPORTAR ÁUDIO'
+      ];
+      const one = items.map((t) => `<span>${t}</span><span class="sep">✦</span>`).join('');
+      track.innerHTML = one + one; // duplicado para o loop contínuo -50%
+    }
+
+    const TYPED_PHRASES = [
+      'Segure F9, fale e solte — o texto nasce no cursor.',
+      '100% offline: o áudio nunca sai do seu computador.',
+      'faster-whisper int8: ~1,8s para 7,6s de áudio.',
+      'Reuniões, importação e plugins — no mesmo app.'
+    ];
+    let typedTimer = null;
+    let typedPhrase = 0;
+    let typedChar = 0;
+    let typedDeleting = false;
+
+    function stopTyped() {
+      if (typedTimer) { clearTimeout(typedTimer); typedTimer = null; }
+    }
+    function startTyped() {
+      stopTyped();
+      typedPhrase = 0; typedChar = 0; typedDeleting = false;
+      const el = document.getElementById('hm-typed-text');
+      if (el) el.textContent = '';
+      if (reduceMotion) return; // sem typewriter sob redução de movimento
+      tickTyped();
+    }
+    function tickTyped() {
+      const el = document.getElementById('hm-typed-text');
+      if (!el) return;
+      const phrase = TYPED_PHRASES[typedPhrase];
+      if (!typedDeleting) {
+        typedChar++;
+        el.textContent = phrase.slice(0, typedChar);
+        if (typedChar >= phrase.length) {
+          typedDeleting = true;
+          typedTimer = setTimeout(tickTyped, 2400);
+          return;
+        }
+        typedTimer = setTimeout(tickTyped, 34 + Math.random() * 44);
+      } else {
+        typedChar--;
+        el.textContent = phrase.slice(0, typedChar);
+        if (typedChar <= 0) {
+          typedDeleting = false;
+          typedPhrase = (typedPhrase + 1) % TYPED_PHRASES.length;
+        }
+        typedTimer = setTimeout(tickTyped, 14);
+      }
+    }
+
+    buildBars();
+    buildMarquee();
+    startTyped();
+
+    // Galeria de Vídeos / GIFs reais do projeto
+    const MEDIA_CATALOG = {
+      ditado: {
+        title: 'Ditado Global com F9 (docs/media/ditado.gif)',
+        src: '../docs/media/ditado.gif',
+        path: 'docs/media/ditado.gif',
+        live: true,
+        desc: 'Segurando F9: a pílula grava sem tirar o foco da janela ativa, transcreve localmente via faster-whisper e digita o texto onde o cursor está.'
+      },
+      tour: {
+        title: 'Tour Completo pelas 5 Abas (docs/media/tour.gif)',
+        src: '../docs/media/tour.gif',
+        path: 'docs/media/tour.gif',
+        live: true,
+        desc: 'Navegando pelas abas da janela principal: Notas com IA, Importar áudio em streaming, Gravar reunião (WASAPI + mic), Loja de Plugins e Configurações.'
+      },
+      tema: {
+        title: 'Alternância entre Tema Escuro e Claro (docs/media/tema.gif)',
+        src: '../docs/media/tema.gif',
+        path: 'docs/media/tema.gif',
+        live: true,
+        desc: 'O SpeakToAll acompanha o tema do Windows automaticamente ou fica fixo em Claro (Papel & Tinta) ou Escuro (Estúdio Noturno).'
+      },
+      notes: {
+        title: 'Interface de Notas & Integração Obsidian (HD PNG)',
+        src: '../docs/media/notes-dark.png',
+        path: 'docs/media/notes-dark.png',
+        live: false,
+        desc: 'Lista de notas pesquisáveis com filtro por origem, resumo por IA e botão de envio direto para o vault do Obsidian.'
+      }
+    };
+
+    function selectStageMedia(key, btn) {
+      currentMediaKey = key;
+      document.querySelectorAll('.stage-pills button').forEach((b) => b.setAttribute('aria-selected', b === btn));
+      const item = MEDIA_CATALOG[key];
+      const isDark = document.documentElement.getAttribute('data-sta-theme') === 'Dark';
+      const src = key === 'notes' ? `../docs/media/notes-${isDark ? 'dark' : 'light'}.png` : item.src;
+      const path = key === 'notes' ? `docs/media/notes-${isDark ? 'dark' : 'light'}.png` : item.path;
+      document.getElementById('stage-title').textContent = item.title;
+      document.getElementById('stage-media-img').src = src;
+      document.getElementById('stage-path').textContent = path;
+      document.getElementById('stage-desc').textContent = item.desc;
+      const pill = document.getElementById('stage-live-pill');
+      pill.className = item.live ? 'pill onair' : 'pill cobalt';
+      pill.innerHTML = `<span class="dot"></span>${item.live ? 'VÍDEO / GIF EM EXECUÇÃO' : 'CAPTURA HD SINCRONIZADA'}`;
+    }
+
+    // Simulador da Pílula do Overlay (F9) com Canvas de Barras de Áudio igual a src/renderer/common/audio.js
+    const waveCanvas = document.getElementById('b-wave');
+    const waveCtx = waveCanvas.getContext('2d');
+    let simState = 'recording';
+    let simStart = performance.now();
+    let levels = Array.from({ length: 20 }, () => Math.random() * 0.8 + 0.15);
+
+    function drawOverlayWave() {
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      waveCtx.clearRect(0, 0, w, h);
+      if (simState === 'recording' || simState === 'locked') {
+        levels.shift();
+        levels.push(0.18 + Math.abs(Math.sin(performance.now() / 140)) * 0.65 * Math.random() + 0.15);
+        waveCtx.fillStyle = '#FFFFFF';
+        const bw = 3, gap = 3, n = 20;
+        const startX = (w - (n * bw + (n - 1) * gap)) / 2;
+        for (let i = 0; i < n; i++) {
+          const bh = Math.max(4, Math.min(h - 2, Math.round(levels[i] * (h - 4))));
+          const x = startX + i * (bw + gap);
+          const y = (h - bh) / 2;
+          waveCtx.beginPath();
+          waveCtx.roundRect(x, y, bw, bh, 1.5);
+          waveCtx.fill();
+        }
+        const elapsed = performance.now() - simStart;
+        const sec = Math.floor(elapsed / 1000) % 60;
+        const ms = Math.floor(elapsed % 1000);
+        document.getElementById('b-time').textContent =
+          `00:${String(sec).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+      }
+    }
+    setInterval(drawOverlayWave, 70);
+
+    const SAMPLE_PHRASES = [
+      'Combinamos testar o modelo large-v3-turbo como padrão e enviar as notas para o vault do Obsidian.',
+      'Segure F9 em qualquer programa do Windows, fale naturalmente e solte para injetar o texto via SendInput.',
+      'A integração com o Obsidian lê as pastas e tags do vault e organiza a nota em Markdown com resumo por IA.'
+    ];
+    let phraseIdx = 0;
+
+    function setSimState(state) {
+      simState = state;
+      const bubble = document.getElementById('live-bubble');
+      const isRec = state === 'recording' || state === 'locked';
+      bubble.classList.toggle('recording', isRec);
+      document.getElementById('b-rec').hidden = !isRec;
+      document.getElementById('b-wave').hidden = !isRec;
+      document.getElementById('b-time').hidden = !isRec;
+      document.getElementById('b-lock').hidden = state !== 'locked';
+      document.getElementById('b-spin').hidden = state !== 'transcribing';
+      document.getElementById('b-ok').hidden = state !== 'done';
+      const label = document.getElementById('b-label');
+      label.hidden = isRec;
+      label.textContent = state === 'transcribing' ? 'Transcrevendo…' : state === 'done' ? 'Inserido' : '';
+      if (isRec) simStart = performance.now();
+      if (state === 'done') {
+        phraseIdx = (phraseIdx + 1) % SAMPLE_PHRASES.length;
+        document.getElementById('sim-typed-text').textContent = SAMPLE_PHRASES[phraseIdx];
+      }
+    }
+
+    // Atalho real F9 na página para simular o ditado segurando F9
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'F9' && !e.repeat) {
+        e.preventDefault();
+        setSimState('recording');
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'F9') {
+        e.preventDefault();
+        setSimState('transcribing');
+        setTimeout(() => setSimState('done'), 650);
+      }
+    });
+  </script>
+</body>
+</html>
