@@ -1,0 +1,10 @@
+# Reduz o contexto de build da imagem (só site/, assets/ e docs/media/ são copiados)
+.git
+node_modules
+build
+src
+examples
+scripts
+test
+.github
+*.log

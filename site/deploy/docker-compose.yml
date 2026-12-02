@@ -1,0 +1,14 @@
+version: "3.9"
+
+# Rodar com: docker compose -f site/deploy/docker-compose.yml up -d --build
+# (a partir da raiz do repositório)
+services:
+  site:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: speaktoall-site:latest
+    container_name: speaktoall
+    restart: unless-stopped
+    ports:
+      - "80:80"
