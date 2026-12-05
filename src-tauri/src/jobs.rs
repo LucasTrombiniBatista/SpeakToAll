@@ -3,12 +3,11 @@
 // Porte de `src/main/jobs.js`. A nota é criada logo no `enqueue` (e o id devolvido é o id da
 // nota); os segmentos são gravados nela no fim e, se a transcrição demorar, a cada 4 s.
 //
-// A transcrição em si é injetável (`Transcriber`): nesta fase o app registra uma implementação
-// que falha com "Motor ainda não migrado (Fase 3)" e os testes usam uma falsa. O motor real
-// (processo Python) entra na Fase 3 sem mexer nesta fila.
+// A transcrição em si é injetável (`Transcriber`): o app registra o `EngineTranscriber`
+// (`engine/server.rs`, processo Python) e os testes usam uma falsa.
 //
 // A fila roda numa thread própria e chama `tauri::async_runtime::block_on` em cada tarefa, para
-// já aceitar um `Transcriber` assíncrono (reqwest) na Fase 3.
+// aceitar um `Transcriber` assíncrono.
 
 use std::{
     collections::VecDeque,
@@ -22,7 +21,7 @@ use std::{
 
 use serde_json::{Map, Value};
 
-use crate::notes::Notes;
+use crate::{notes::Notes, text::join_segments};
 
 /// Intervalo de gravação dos segmentos numa transcrição longa.
 pub const SAVE_EVERY: Duration = Duration::from_millis(4000);
@@ -56,18 +55,6 @@ pub struct TranscribeResult {
 /// Motor de transcrição injetável.
 pub trait Transcriber: Send + Sync {
     fn transcribe(&self, request: TranscribeRequest) -> TranscribeHandle;
-}
-
-/// Implementação desta fase: o motor só chega na Fase 3.
-pub struct EnginePending;
-
-impl Transcriber for EnginePending {
-    fn transcribe(&self, _request: TranscribeRequest) -> TranscribeHandle {
-        TranscribeHandle {
-            result: Box::pin(async { Err("Motor ainda não migrado (Fase 3)".into()) }),
-            cancel: None,
-        }
-    }
 }
 
 /// Dados de um job novo. `duration_ms` é `f64` porque o JS manda número de ponto flutuante.
@@ -116,7 +103,7 @@ impl Status {
 struct Job {
     id: String,
     name: String,
-    /// Guardados para a Fase 3 (`processText` e outras decisões por origem).
+    /// Guardados para decisões por origem (`processText` dos plugins, na Fase 6).
     #[allow(dead_code)]
     source: String,
     #[allow(dead_code)]
@@ -520,18 +507,6 @@ fn clamp_progress(progress: f64) -> f64 {
         return 0.0;
     }
     (progress + 0.5).floor().clamp(0.0, 100.0)
-}
-
-/// `joinSegments` do engine.js: texto cru (`raw`) quando existe, senão o texto com um espaço na frente.
-fn join_segments(segments: &[Value]) -> String {
-    let joined = segments
-        .iter()
-        .map(|segment| match segment.get("raw") {
-            Some(Value::Null) | None => format!(" {}", segment.get("text").and_then(Value::as_str).unwrap_or("")),
-            Some(value) => value.as_str().unwrap_or("").to_string(),
-        })
-        .collect::<String>();
-    joined.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// O JS só tem `f64`; grava `2000` (e não `2000.0`) quando o número é inteiro.

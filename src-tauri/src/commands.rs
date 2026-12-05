@@ -17,6 +17,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::{
     ai::{self, Ai},
     config::Config,
+    engine::{self, Engine},
     i18n::I18n,
     integrations::obsidian,
     jobs::{EnqueueArgs, Jobs},
@@ -108,6 +109,62 @@ pub fn window_is_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<bool, Strin
 #[tauri::command]
 pub fn window_is_maximized<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
     main_window(&app)?.is_maximized().map_err(|error| error.to_string())
+}
+
+/// Estado do motor (`engine:status`).
+#[tauri::command]
+pub async fn engine_status(engine: State<'_, Arc<Engine>>) -> Result<Value, String> {
+    Ok(engine.status())
+}
+
+/// CPU, RAM, GPU e o modelo recomendado (`engine:hardware`).
+#[tauri::command]
+pub async fn engine_hardware() -> Result<Value, String> {
+    Ok(engine::hardware::detect().await)
+}
+
+/// Instala o runtime e o modelo, grava o modelo nas configurações e sobe o motor (`engine:install`).
+/// O progresso sai pelo evento `engine:progress`. Uma instalação por vez.
+#[tauri::command]
+pub async fn engine_install<R: Runtime>(
+    app: AppHandle<R>,
+    engine: State<'_, Arc<Engine>>,
+    config: State<'_, Mutex<Config>>,
+    model: String,
+) -> Result<Value, String> {
+    let Some(_guard) = engine.begin_install_command() else {
+        return Err("Uma instalação já está em andamento".into());
+    };
+    engine.install(Some(model.clone())).await?;
+    // Gravar o modelo só agora: antes disso reiniciaria o motor no meio da instalação.
+    apply_patch(&app, &config, json!({ "model": model }))?;
+    let settings = lock(&config).get();
+    engine.start(&settings).await?;
+    Ok(engine.status())
+}
+
+/// Cancela o download em andamento (`engine:cancel`).
+#[tauri::command]
+pub async fn engine_cancel(engine: State<'_, Arc<Engine>>) -> Result<(), String> {
+    engine.cancel();
+    Ok(())
+}
+
+/// Chaves que mudam a linha de comando do servidor: precisam reiniciar o motor.
+const ENGINE_RESTART_KEYS: [&str; 5] = ["model", "language", "initialPrompt", "threads", "transcriptionQuality"];
+
+/// Sobe (ou reinicia) o motor com as configurações atuais, sem bloquear quem chamou.
+/// Falhas só vão para o log, como no Electron: o status mostra que o motor não está pronto.
+pub(crate) fn start_engine<R: Runtime>(app: &AppHandle<R>) {
+    let Some(engine) = app.try_state::<Arc<Engine>>().map(|engine| engine.inner().clone()) else {
+        return;
+    };
+    let settings = settings(app).get();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = engine.start(&settings).await {
+            eprintln!("[engine] {error}");
+        }
+    });
 }
 
 /// Dicionário do idioma da interface (`i18n:get`). As traduções da bandeja passam a usar o mesmo idioma.
@@ -455,6 +512,13 @@ fn apply_changes<R: Runtime>(app: &AppHandle<R>, changed: &[String]) {
     }
     if changed.iter().any(|key| key == "startWithWindows") {
         crate::sync_autostart(app);
+    }
+    // Como o RESTART_KEYS do main.js: nunca no meio de uma instalação (quem instala sobe o motor no fim).
+    if changed.iter().any(|key| ENGINE_RESTART_KEYS.contains(&key.as_str())) {
+        let busy = app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.is_busy());
+        if !busy {
+            start_engine(app);
+        }
     }
 }
 

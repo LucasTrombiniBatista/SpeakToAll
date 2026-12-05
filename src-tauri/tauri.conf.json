@@ -18,7 +18,8 @@
     "targets": ["nsis"],
     "icon": ["../build/icon.ico", "../build/icon.png"],
     "resources": {
-      "../src/common/locales/*.json": "locales/"
+      "../src/common/locales/*.json": "locales/",
+      "../src/main/fw/server.py": "fw/server.py"
     }
   }
 }

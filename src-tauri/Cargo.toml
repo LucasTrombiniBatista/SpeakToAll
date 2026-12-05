@@ -25,10 +25,22 @@ tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros", "process", "io-util", "net", "fs"] }
+regex = "1"
+# OpenCC em Rust puro (pós-processamento do chinês); a paridade com o opencc-js é testada via Node.
+ferrous-opencc = "0.4"
+# Descompacta o runtime do motor (zip do Release) sem depender do PowerShell.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# Memória total para recomendar o modelo.
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+
+# Roda como o próprio "python.exe" do motor falso (ver o cabeçalho do arquivo).
+[[test]]
+name = "engine_process"
+harness = false
 
 [profile.release]
 codegen-units = 1

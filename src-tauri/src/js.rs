@@ -57,9 +57,10 @@ fn number_to_js(number: &serde_json::Number) -> String {
     number.as_f64().map(|value| value.to_string()).unwrap_or_else(|| number.to_string())
 }
 
-/// Espaço do `\s` e do `trim` do JavaScript (inclui o BOM, que `char::is_whitespace` não cobre).
+/// Espaço do `\s` e do `trim` do JavaScript. Difere do `char::is_whitespace` em dois pontos:
+/// inclui o BOM (U+FEFF) e não inclui o NEL (U+0085).
 pub(crate) fn is_space(character: char) -> bool {
-    character.is_whitespace() || character == '\u{feff}'
+    (character.is_whitespace() && character != '\u{85}') || character == '\u{feff}'
 }
 
 pub(crate) fn trim(text: &str) -> &str {
@@ -138,6 +139,7 @@ mod tests {
     fn espacos_e_unidades_utf16() {
         assert_eq!(collapse_whitespace("  a \n\t b  "), " a b ");
         assert_eq!(trim("\u{feff} a \u{feff}"), "a");
+        assert_eq!(trim("\u{85}a\u{85}"), "\u{85}a\u{85}");
         assert_eq!(utf16_slice("a😀b", 0, 2), "a");
         assert_eq!(utf16_slice("a😀b", 0, 3), "a😀");
     }

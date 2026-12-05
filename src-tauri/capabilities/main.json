@@ -32,6 +32,10 @@
     "allow-obsidian-suggest",
     "allow-obsidian-write",
     "allow-obsidian-open",
+    "allow-engine-status",
+    "allow-engine-hardware",
+    "allow-engine-install",
+    "allow-engine-cancel",
     "clipboard-manager:allow-read-text"
   ]
 }
