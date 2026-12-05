@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SpeakToAll",
+  "version": "0.1.12",
+  "identifier": "com.lucastrombini.speaktoall",
+  "build": {
+    "frontendDist": "../src/renderer"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../build/icon.ico", "../build/icon.png"],
+    "resources": {
+      "../src/common/locales/*.json": "locales/"
+    }
+  }
+}
