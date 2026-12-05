@@ -350,11 +350,11 @@ const DURATION_HEADER: &str = "x-duration-ms";
 /// Menor WAV possível: o cabeçalho PCM canônico tem 44 bytes.
 const WAV_HEADER_LEN: usize = 44;
 /// Teto do WAV: o cabeçalho RIFF guarda o tamanho em 32 bits.
-const WAV_MAX_LEN: usize = 2 * 1024 * 1024 * 1024;
+const WAV_MAX_LEN: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Confere o essencial de um WAV antes de gravá-lo em disco.
 fn validate_wav(bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() > WAV_MAX_LEN {
+    if bytes.len() as u64 > WAV_MAX_LEN {
         return Err("o áudio passa de 2 GiB, o limite do formato WAV".into());
     }
     if bytes.len() < WAV_HEADER_LEN {

@@ -547,7 +547,14 @@ async fn chat_inner(
         },
     };
     if !response.status().is_success() {
-        return Err(ChatError::Message(http_error(response).await));
+        // O corpo do erro também pode travar: cancelamento e tempo ocioso valem aqui.
+        return tokio::select! {
+            _ = cancel.wait() => Err(ChatError::Cancelled),
+            result = tokio::time::timeout(CHAT_IDLE_TIMEOUT, http_error(response)) => match result {
+                Err(_) => Err(ChatError::Timeout),
+                Ok(message) => Err(ChatError::Message(message)),
+            },
+        };
     }
 
     let mut response = response;

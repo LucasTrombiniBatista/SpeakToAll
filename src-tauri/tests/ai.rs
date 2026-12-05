@@ -28,6 +28,8 @@ enum Reply {
     Json(u16, String),
     /// SSE: cada pedaço é enviado e descarregado separadamente; depois, `hold` antes de fechar.
     Sse(Vec<Vec<u8>>, Duration),
+    /// Erro HTTP cujo corpo nunca termina (anuncia 100 bytes e manda 3).
+    StalledError(u16),
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +106,14 @@ fn serve(mut stream: TcpStream, route: &dyn Fn(&Seen) -> Reply, log: &Mutex<Vec<
             );
             stream.write_all(head.as_bytes())?;
             stream.write_all(text.as_bytes())?;
+        }
+        Reply::StalledError(status) => {
+            stream.write_all(format!("HTTP/1.1 {status} X
+Content-Length: 100
+
+abc").as_bytes())?;
+            stream.flush()?;
+            thread::sleep(Duration::from_secs(20));
         }
         Reply::Sse(pieces, hold) => {
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")?;
@@ -327,6 +337,22 @@ fn chat_novo_cancela_o_anterior() {
     wait_for("fim do chat 1", || first.lock().unwrap().iter().any(|chunk| chunk["done"] == true));
     assert_eq!(*first.lock().unwrap(), [json!({ "delta": "lento" }), json!({ "error": "cancelado" }), json!({ "done": true })]);
     assert_eq!(*second.lock().unwrap(), [json!({ "delta": "rápido" }), json!({ "done": true })]);
+}
+
+#[test]
+fn corpo_de_erro_parado_ainda_pode_ser_cancelado() {
+    let fake = Fake::start(|_| Reply::StalledError(500));
+    let (emit, chunks) = emitter();
+    let cancel = Arc::new(ChatCanceller::new());
+    let later = cancel.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        later.cancel();
+    });
+    let start = Instant::now();
+    run(ai::chat_stream(&json!({ "text": "x" }), &json!([]), &settings(&fake.base), &emit, &cancel));
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert_eq!(*chunks.lock().unwrap(), [json!({ "error": "cancelado" }), json!({ "done": true })]);
 }
 
 /* ---------- comandos pelo IPC ---------- */

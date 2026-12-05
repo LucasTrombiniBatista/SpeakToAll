@@ -52,6 +52,8 @@ pub fn safe_name(value: &str) -> String {
     let collapsed = js::collapse_whitespace(&replaced);
     let trimmed = js::trim(&collapsed).trim_end_matches(['.', ' ']);
     let sliced = js::utf16_slice(trimmed, 0, 100);
+    // O corte em 100 pode deixar um espaço ou ponto no fim: o Windows os descartaria.
+    let sliced = sliced.trim_end_matches(['.', ' ']).to_string();
     let name = if sliced.is_empty() { "Nota".to_string() } else { sliced };
     if is_reserved_windows_name(&name) {
         format!("_{name}")
@@ -375,9 +377,16 @@ pub fn write_note(vault: &Path, data: &Value, note: &Value) -> Result<String, St
     if !inside(vault, &dir) {
         return Err("Pasta fora do vault".into());
     }
+    // Link/junction dentro do vault que aponta para fora: confere o ancestral existente mais
+    // fundo (com caminho canônico) ANTES de criar pastas, senão elas nasceriam fora do vault.
+    let root = fs::canonicalize(vault).map_err(|error| error.to_string())?;
+    let existing = dir.ancestors().find(|ancestor| ancestor.exists()).unwrap_or(vault);
+    let existing = fs::canonicalize(existing).map_err(|error| error.to_string())?;
+    if existing != root && !existing.starts_with(&root) {
+        return Err("Pasta fora do vault".into());
+    }
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     // Depois de criar, confere de novo com caminhos canônicos (pega link/junction que escapa).
-    let root = fs::canonicalize(vault).map_err(|error| error.to_string())?;
     let canonical = fs::canonicalize(&dir).map_err(|error| error.to_string())?;
     if canonical != root && !canonical.starts_with(&root) {
         return Err("Pasta fora do vault".into());
@@ -577,6 +586,38 @@ mod tests {
             assert!(vault.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)).exists());
         }
         assert!(!temp.path().join("fora").exists());
+    }
+
+    #[test]
+    fn corte_em_100_nao_deixa_espaco_no_fim() {
+        let name = format!("{} resto", "a".repeat(99));
+        assert_eq!(safe_name(&name), "a".repeat(99));
+        assert_eq!(safe_name(&format!("{}.  x", ".".repeat(5) + &"b".repeat(94))), format!("{}{}", ".....", "b".repeat(94)));
+    }
+
+    /// Junction (`mklink /J`, sem admin) ou link simbólico dentro do vault apontando para fora.
+    #[test]
+    fn link_dentro_do_vault_nao_deixa_criar_pastas_fora() {
+        let temp = tempdir();
+        let vault = temp.path().join("vault");
+        let outside = temp.path().join("fora");
+        fs::create_dir(&vault).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let link = vault.join("Link");
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&outside)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&outside, &link).is_ok();
+        assert!(made, "não foi possível criar o link para o teste");
+        let error = write_note(&vault, &json!({ "title": "x", "folder": "Link/Nova/Sub", "body": "b" }), &json!({})).unwrap_err();
+        assert!(error.contains("fora do vault"), "{error}");
+        assert!(fs::read_dir(&outside).unwrap().next().is_none(), "nada pode ser criado fora do vault");
     }
 
     #[test]
