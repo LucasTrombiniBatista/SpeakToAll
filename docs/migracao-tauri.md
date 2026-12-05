@@ -247,11 +247,12 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** a janela principal abre, lê e grava configurações, e troca tema e idioma.
 
 ### Fase 2: Notas, jobs, IA e Obsidian (Rust puro, sem Win32)
-- [ ] `notes.rs` (CRUD, `list` sem segments, exportar `txt`/`md`/`srt` com o diálogo de salvar)
-- [ ] `jobs.rs` (fila serial, evento `jobs:update`)
-- [ ] `ai.rs`: `summarize`, `chat` com SSE em streaming (`ai:chunk`), `categorize`, `listModels`
-- [ ] `obsidian.rs`: `scanVault`, `writeNote` (nunca sobrescreve, nunca sai da pasta), `buildMarkdown`, `openUri`
-- [ ] Testes `cargo test` portando `obsidian.test.js` e `ai.test.js`; novos testes de `srtTime`/export
+- [x] `notes.rs` (CRUD, `list` sem segments, exportar `txt`/`md`/`srt` com o diálogo de salvar; formato em disco idêntico, paridade testada contra o `notes.js`)
+- [x] `jobs.rs` (fila serial, evento `jobs:update`, WAV por IPC binário, temporários apagados ao sair; o transcritor real chega na Fase 3)
+- [x] `ai.rs`: `summarize`, `chat` com SSE em streaming (`ai:chunk`), `categorize`, `listModels`
+- [x] `obsidian.rs`: `scanVault`, `writeNote` (nunca sobrescreve, nunca sai da pasta, nem por junction), `buildMarkdown`, `openUri`
+- [x] Testes `cargo test` portando `obsidian.test.js` e `ai.test.js`, servidor de IA falso e paridade com o JS via Node
+- Pendente: exercitar à mão o seletor de vault, o "Salvar como" e a abertura do `obsidian://`
 - **Pronto quando:** abrir, editar, excluir, exportar, resumir, conversar e enviar ao Obsidian funcionam com notas reais da versão Electron.
 
 ### Fase 3: Motor
