@@ -34,6 +34,18 @@ fn main() {
             "engine_hardware",
             "engine_install",
             "engine_cancel",
+            "mic_list",
+            "mic_test_start",
+            "mic_test_stop",
+            "dictation_start",
+            "dictation_stop",
+            "dictation_cancel",
+            "meeting_start",
+            "meeting_status",
+            "meeting_stop",
+            "meeting_cancel",
+            "transcribe_pick_files",
+            "transcribe_import",
         ])),
     )
     .expect("falha no tauri-build");

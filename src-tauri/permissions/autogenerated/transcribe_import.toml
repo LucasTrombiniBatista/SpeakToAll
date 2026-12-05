@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-transcribe-import"
+description = "Enables the transcribe_import command without any pre-configured scope."
+commands.allow = ["transcribe_import"]
+
+[[permission]]
+identifier = "deny-transcribe-import"
+description = "Denies the transcribe_import command without any pre-configured scope."
+commands.deny = ["transcribe_import"]

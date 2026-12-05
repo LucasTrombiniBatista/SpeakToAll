@@ -204,6 +204,8 @@
   "js.job-error": "ERROR",
   "js.open-note": "Open note",
   "js.read-failed": "Could not read {name}",
+  "js.meeting-partial": "The recording was interrupted by an error; only part of the meeting was saved.",
+  "js.reading-audio": "Reading the audio…",
   "js.stop-transcribe": "Stop and transcribe",
   "js.no-audio-source": "No audio source available",
   "js.already-sent": "Already sent: {path}",

@@ -2,6 +2,7 @@
 // Porte de `src/main/main.js` no que já existe nesta fase.
 
 pub mod ai;
+pub mod audio;
 pub mod commands;
 pub mod config;
 pub mod engine;
@@ -21,6 +22,10 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
+pub use audio::commands::{
+    dictation_cancel, dictation_start, dictation_stop, meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
+    transcribe_pick_files,
+};
 pub use commands::{
     ai_chat, ai_models, ai_summarize, engine_cancel, engine_hardware, engine_install, engine_status, i18n_get, meeting_done, notes_delete, notes_export, notes_get, notes_list, notes_update,
     obsidian_open, obsidian_pick_vault, obsidian_status, obsidian_suggest, obsidian_write, settings_get, settings_set,
@@ -29,6 +34,7 @@ pub use commands::{
 
 use crate::{
     ai::Ai,
+    audio::AudioService,
     config::Config,
     engine::{server::EngineTranscriber, Engine, Paths as EnginePaths, Sources},
     i18n::I18n,
@@ -87,7 +93,19 @@ pub fn run() {
             commands::engine_status,
             commands::engine_hardware,
             commands::engine_install,
-            commands::engine_cancel
+            commands::engine_cancel,
+            audio::commands::mic_list,
+            audio::commands::mic_test_start,
+            audio::commands::mic_test_stop,
+            audio::commands::dictation_start,
+            audio::commands::dictation_stop,
+            audio::commands::dictation_cancel,
+            audio::commands::meeting_start,
+            audio::commands::meeting_status,
+            audio::commands::meeting_stop,
+            audio::commands::meeting_cancel,
+            audio::commands::transcribe_pick_files,
+            audio::commands::transcribe_import
         ])
         .setup(move |app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
@@ -137,6 +155,12 @@ pub fn run() {
                     })
                 },
             ));
+            // Captura de áudio em Rust: os dispositivos só são abertos quando uma gravação começa.
+            app.manage(Arc::new(AudioService::system(data_dir.join("tmp"))));
+            // Arquivos soltos na janela: só esses caminhos podem ser importados pelo renderer.
+            let allowlist = Arc::new(audio::import::ImportAllowlist::default());
+            audio::import::listen_drops(app.handle(), allowlist.clone());
+            app.manage(allowlist);
             app.manage(notes);
             app.manage(jobs);
             app.manage(engine);
@@ -173,6 +197,12 @@ pub fn run() {
         .run(|app, event| {
             // Ao sair: cancela a transcrição em andamento, apaga os WAVs temporários que sobraram e para o motor.
             if let RunEvent::Exit = event {
+                // Reunião em andamento: guarda o que foi gravado (vira nota) antes de soltar os dispositivos.
+                audio::commands::save_meeting_on_exit(app);
+                // Solta o microfone e o som do sistema antes de qualquer outra coisa.
+                if let Some(audio) = app.try_state::<Arc<AudioService>>() {
+                    audio.shutdown();
+                }
                 if let Some(jobs) = app.try_state::<Arc<Jobs>>() {
                     jobs.shutdown();
                 }

@@ -36,6 +36,18 @@
     "allow-engine-hardware",
     "allow-engine-install",
     "allow-engine-cancel",
+    "allow-mic-list",
+    "allow-mic-test-start",
+    "allow-mic-test-stop",
+    "allow-dictation-start",
+    "allow-dictation-stop",
+    "allow-dictation-cancel",
+    "allow-meeting-start",
+    "allow-meeting-status",
+    "allow-meeting-stop",
+    "allow-meeting-cancel",
+    "allow-transcribe-pick-files",
+    "allow-transcribe-import",
     "clipboard-manager:allow-read-text"
   ]
 }

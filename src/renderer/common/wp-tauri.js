@@ -13,7 +13,7 @@
   const listen = tauri.event.listen;
 
   // A mesma allowlist do preload: evento fora dela é erro de programação, não um no-op.
-  const EVENTS = ['settings:changed', 'engine:progress', 'engine:status', 'jobs:update', 'notes:changed', 'ai:chunk', 'dictation:state', 'plugins:changed', 'plugins:notice', 'update:status', 'update:notice', 'window:fullscreen', 'window:shown'];
+  const EVENTS = ['settings:changed', 'engine:progress', 'engine:status', 'jobs:update', 'notes:changed', 'ai:chunk', 'dictation:state', 'plugins:changed', 'plugins:notice', 'update:status', 'update:notice', 'window:fullscreen', 'window:shown', 'audio:level', 'meeting:ended'];
   const EDIT_COMMANDS = ['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'];
 
   // Métodos que ainda não existem no Rust falham com uma mensagem clara, para a
@@ -124,6 +124,31 @@
       invoke('transcribe_start', wavBody(wav), { headers: uploadHeaders(name, 'x-name', durationMs) }),
     meetingDone: (wav, meta = {}) =>
       invoke('meeting_done', wavBody(wav), { headers: uploadHeaders(meta.title, 'x-title', meta.durationMs) }),
+
+    // Áudio em Rust (Fase 4): o WebView2 não entrega o som do sistema, então microfone, reunião e
+    // importação rodam no Rust e nenhum áudio passa pela ponte. Os níveis chegam pelo evento `audio:level`
+    // (`{source: 'dictation' | 'meeting' | 'test', level}`, um por bloco de 128 ms).
+    listMics: () => invoke('mic_list'), // {devices: [{id, name, default}], selected}
+    micTestStart: (device) => invoke('mic_test_start', { device: device ?? null }),
+    micTestStop: () => invoke('mic_test_stop'),
+    dictationStart: () => invoke('dictation_start'),
+    dictationStop: () => invoke('dictation_stop'), // {wav: caminho | null, durationMs, micSilent}
+    dictationCancel: () => invoke('dictation_cancel'),
+    meetingStart: ({ mic = true } = {}) => invoke('meeting_start', { mic: !!mic }),
+    meetingStatus: () => invoke('meeting_status'), // {active, elapsedMs}
+    meetingStop: ({ title = '' } = {}) => invoke('meeting_stop', { title }), // {id, warning} ou null
+    meetingCancel: () => invoke('meeting_cancel'),
+    pickAudioFiles: () => invoke('transcribe_pick_files'), // null (cancelou) ou [{name, id} | {name, error}]
+    importAudioPaths: (paths) => invoke('transcribe_import', { paths }),
+    // Arquivos soltos na janela chegam como caminhos (o Tauri trata o arraste antes do HTML).
+    onFilesDropped: ({ enter, leave, drop }) => {
+      const offs = [];
+      const add = (name, cb) => listen(name, (e) => cb(e.payload)).then((fn) => offs.push(fn));
+      if (enter) add('tauri://drag-enter', enter);
+      if (leave) add('tauri://drag-leave', leave);
+      if (drop) add('tauri://drag-drop', (p) => drop((p && p.paths) || []));
+      return () => offs.forEach((fn) => fn());
+    },
 
     // IA e Obsidian (Fase 2). O chat devolve na hora; a resposta chega pelo evento `ai:chunk`.
     summarize: (id) => invoke('ai_summarize', { id }),

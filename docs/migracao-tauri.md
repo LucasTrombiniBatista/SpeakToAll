@@ -267,12 +267,17 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** o onboarding instala o motor do zero e a importação de um arquivo de 10 min gera nota com segmentos.
 
 ### Fase 4: Áudio
-- [ ] `audio/mic.rs`: listar dispositivos, abrir pelo id/nome, fallback, detecção de mic mudo, níveis RMS por evento
-- [ ] `audio/loopback.rs`: som do sistema + mic somados, limite de 4 h
-- [ ] `audio/wav.rs` + `trim.rs`: 16 kHz mono PCM 16-bit, corte de silêncio com folga
-- [ ] Importação de arquivos com `symphonia` (mp3, m4a, wav, ogg, flac, webm)
-- [ ] Migração de `micDevice` pelo nome
-- [ ] UI de Reunião e do teste de mic no onboarding passam a usar os comandos novos
+- [x] `audio/mic.rs`: listar dispositivos, abrir pelo id/nome, fallback para o padrão, detecção de mic mudo (700 ms de zeros reabre uma vez), níveis RMS por bloco de 128 ms no evento `audio:level`
+- [x] `audio/loopback.rs`: som do sistema + mic em duas trilhas (mic mestre, deriva do loopback corrigida por PI), mixagem offline com normalização por trilha, limite de 4 h
+- [x] `audio/wav.rs` + `trim.rs`: 16 kHz mono PCM 16-bit e corte de silêncio com folga, com paridade com o `audio.js` testada via Node (`tests/compat_audio.rs`)
+- [x] Importação de arquivos com `symphonia` (mp3, m4a/AAC-LC, wav, ogg/vorbis, flac, mkv): decodifica em Rust, em streaming para disco, e enfileira sem trafegar áudio pela ponte
+- [x] Migração de `micDevice`: `mic_list` converte o valor salvo (id novo, ou nome/rótulo do dispositivo). O `deviceId` antigo do Chromium é um hash sem tradução e o Electron não guardava o nome, então ele volta para o padrão do sistema e o usuário escolhe de novo
+- [x] Reunião, importação, seletor de mic e teste de mic do onboarding usam os comandos novos (só no caminho Tauri; o Electron segue igual)
+- [x] Comandos `dictation_start/stop/cancel` prontos (o WAV vai direto para o disco, sem passar pelo webview); o ditado com hotkey é da Fase 5
+- Código do PoC (`poc/audio`) trazido para `src-tauri/src/audio/` com os testes; o `dsp.rs` do PoC foi dividido em `dsp.rs`, `trim.rs` e `wav.rs`. A captura é injetável (`capture::Backend`): os testes usam `Synthetic` e nunca abrem um dispositivo real
+- Limitação aceita: importar opus/webm com Opus e HE-AAC mostra um erro claro (converter o arquivo antes); ver "Cobertura de decodificação" em `poc/audio/README.md`
+- Diferenças intencionais: o mic cru não tem o AEC/NS/AGC do Chromium (a normalização antes do Whisper compensa o ganho); a trilha estéreo bruta da reunião é apagada depois da mixagem (o áudio guardado é o mono normalizado); a importação não normaliza o volume, como o `fileToWav`
+- Pendente: validar no hardware a reunião com som do sistema + mic, o teste de mic e o ditado (na máquina de desenvolvimento o serviço de áudio do Windows travou; a importação de mp3/m4a e a lista de mics foram conferidas no app)
 - **Pronto quando:** dá para gravar uma reunião de 30 min com som do sistema + mic e a nota sai completa.
 
 ### Fase 5: Ditado (o coração do app)
