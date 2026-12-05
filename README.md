@@ -122,6 +122,7 @@ The technical docs are currently written in Portuguese.
 | [docs/integracoes.md](docs/integracoes.md) | Obsidian integration and how to add new ones |
 | [docs/plugins.md](docs/plugins.md) | How to write and install plugins |
 | [docs/desenvolvimento.md](docs/desenvolvimento.md) | Testing, distribution, known pitfalls, open issues |
+| [docs/migracao-tauri.md](docs/migracao-tauri.md) | Plan to migrate from Electron to Tauri 2 (Rust) |
 
 ## License
 

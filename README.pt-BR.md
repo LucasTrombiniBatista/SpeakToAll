@@ -118,6 +118,7 @@ SpeakToAll/
 | [docs/integracoes.md](docs/integracoes.md) | Integração com o Obsidian e como adicionar novas |
 | [docs/plugins.md](docs/plugins.md) | Como escrever e instalar plugins |
 | [docs/desenvolvimento.md](docs/desenvolvimento.md) | Como testar, distribuir, armadilhas conhecidas, pendências |
+| [docs/migracao-tauri.md](docs/migracao-tauri.md) | Plano de migração do Electron para o Tauri 2 (Rust) |
 
 ## Licença
 
