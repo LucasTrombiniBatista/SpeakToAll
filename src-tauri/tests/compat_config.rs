@@ -1,6 +1,7 @@
 // Paridade real com o Electron: o mesmo arquivo inicial passa pelo `config.js` (rodado no Node)
 // e pelo `config.rs`, e tudo o que sai tem de ser igual — as configurações em memória e o texto
-// final do settings.json. O Node é opcional; sem ele estes testes ficam sem efeito.
+// final do settings.json. O Node é opcional; sem ele estes testes ficam sem efeito, a não ser
+// que `CI` ou `SPEAKTOALL_REQUIRE_NODE` estejam definidos (aí a ausência falha).
 
 use std::{fs, path::Path, process::{Command, Stdio}};
 
@@ -26,10 +27,21 @@ console.log(JSON.stringify({ settings, text: fs.existsSync(file) ? fs.readFileSy
     if let Some(patch) = patch {
         command.arg(patch);
     }
-    let output = command.output().ok()?;
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(error) if node_required() => {
+            panic!("o Node é obrigatório para os testes de paridade (CI/SPEAKTOALL_REQUIRE_NODE), mas não rodou: {error}")
+        }
+        Err(_) => return None,
+    };
     assert!(output.status.success(), "o config.js falhou no Node: {}", String::from_utf8_lossy(&output.stderr));
     let output: Value = serde_json::from_slice(&output.stdout).unwrap();
     Some((output["settings"].clone(), output["text"].as_str().map(str::to_string)))
+}
+
+/// O Node é obrigatório nos testes de paridade quando o CI ou o ambiente pedem.
+fn node_required() -> bool {
+    std::env::var_os("CI").is_some() || std::env::var_os("SPEAKTOALL_REQUIRE_NODE").is_some()
 }
 
 /// O mesmo, com o `config.rs`.

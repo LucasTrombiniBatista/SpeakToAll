@@ -5,8 +5,17 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "allow-settings-get",
     "allow-settings-set",
-    "allow-i18n-get"
+    "allow-i18n-get",
+    "allow-open-external",
+    "allow-window-minimize",
+    "allow-window-toggle-maximize",
+    "allow-window-close",
+    "allow-window-toggle-fullscreen",
+    "allow-window-is-fullscreen",
+    "allow-window-is-maximized"
   ]
 }

@@ -29,7 +29,7 @@ const PNGS: [(f64, &[u8]); 5] = [
     (48.0, include_bytes!("../../assets/tray@3x.png")),
 ];
 
-/// Cria o ícone na bandeira. Clique esquerdo abre a janela; o menu fica no clique direito.
+/// Cria o ícone na bandeja. Clique esquerdo abre a janela; o menu fica no clique direito.
 pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     TrayIconBuilder::with_id(ID)
         .icon(icon(app)?)
@@ -94,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn png_da_bandeira_acompanha_a_escala() {
+    fn png_da_bandeja_acompanha_a_escala() {
         let png = |file: &str| std::fs::read(file).unwrap();
         let asset = |name: &str| png(&format!("{}/../assets/{name}", env!("CARGO_MANIFEST_DIR")));
         assert_eq!(png_for_scale(1.0), asset("tray.png"));

@@ -100,6 +100,27 @@ function applyTheme() {
   else document.documentElement.dataset.theme = settings.theme;
 }
 
+/* ---------- barra de título (só Tauri) ---------- */
+// No Tauri a janela abre sem decoração (`decorations: false`): os botões de minimizar,
+// maximizar/restaurar e fechar são os desta faixa. No Electron a classe nunca entra e os
+// botões continuam escondidos, com os nativos no titleBarOverlay.
+function setupTauriWindow() {
+  document.documentElement.classList.add('tauri');
+  const bar = $('.titlebar');
+  const syncMaximized = async () => {
+    try { bar.classList.toggle('maximized', await api.windowIsMaximized()); } catch {}
+  };
+  $('#tb-min').addEventListener('click', () => api.windowMinimize());
+  $('#tb-max').addEventListener('click', () => api.windowToggleMaximize().then(syncMaximized));
+  $('#tb-close').addEventListener('click', () => api.windowClose());
+  // Maximizar/restaurar não tem evento próprio no Tauri: o resize cobre o botão, o duplo
+  // clique na faixa arrastável e o arrastar para as bordas da tela.
+  addEventListener('resize', syncMaximized);
+  syncMaximized();
+  // Tela cheia inicial não gera evento (a interface ainda não tinha carregado).
+  api.windowIsFullscreen().then((on) => document.body.classList.toggle('fullscreen', !!on)).catch(() => {});
+}
+
 function renderEngine(st) {
   const pill = $('#engine-status .pill');
   pill.classList.toggle('ok', !!st.ready);
@@ -987,6 +1008,7 @@ window.addEventListener('resize', closeCtxMenu);
 
 /* ---------- inicialização ---------- */
 (async function init() {
+  if (api.isTauri) setupTauriWindow();
   [settings, dict] = await Promise.all([api.getSettings(), api.i18n()]);
   applyI18n();
   applyTheme();
@@ -1002,7 +1024,13 @@ window.addEventListener('resize', closeCtxMenu);
     $('#ob-upgrade-note').hidden = false;
     openOnboarding(1);
   }
-  api.on('settings:changed', (s) => { settings = s; });
+  api.on('settings:changed', (s) => {
+    const themeChanged = settings.theme !== s.theme;
+    settings = s;
+    // No Tauri o Rust também aplica a janela; aqui repintamos o CSS. Só quando o tema mudou
+    // (o saveSetting já chama applyTheme, mas pode haver mudança vinda da bandeja).
+    if (api.isTauri && themeChanged) applyTheme();
+  });
   api.on('plugins:changed', renderPlugins);
   api.on('plugins:notice', ({ name, message }) => toast(`${name}: ${message}`));
   renderPlugins();

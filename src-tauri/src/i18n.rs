@@ -1,4 +1,4 @@
-// Traduções do processo principal (bandeira, notificações).
+// Traduções do processo principal (bandeja, notificações).
 //
 // Porte de `src/main/i18n.js`: lê os mesmos `<lang>.json` da interface. O idioma pedido
 // não existe ou está corrompido? Cai no inglês. Se nem esse existir, o dicionário fica vazio

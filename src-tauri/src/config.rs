@@ -2,6 +2,16 @@
 //
 // Porte de `src/main/config.js`: mesmos padrões, mesmas migrações e o mesmo texto no disco,
 // porque o app Electron continua lendo e gravando esse arquivo durante a transição.
+//
+// Diferenças conhecidas e aceitas em relação ao JS:
+// - A lista de chaves que mudaram compara os valores por chave, sem levar em conta a ordem
+//   das chaves internas de um objeto. O JS usa `JSON.stringify`, que é sensível a essa ordem:
+//   um patch que só reordene `hotkeyModifiers` pode sair como mudança lá e não sair aqui.
+//   O conteúdo gravado é o mesmo; só o evento `settings:changed` diverge nesse caso raro.
+// - Alguns detalhes de bytes do `JSON.stringify` do Node não têm equivalente exato no Rust
+//   (por exemplo, números muito grandes ou fora do intervalo de `i64` e escapes Unicode
+//   exóticos). Os testes de paridade com o Node cobrem os casos reais do app; qualquer
+//   divergência fora deles é considerada aceitável nesta fase.
 
 use std::{fs, io::Write, path::{Path, PathBuf}};
 
@@ -107,8 +117,12 @@ impl Config {
             .filter(|(key, value)| self.settings.get(key.as_str()) != Some(*value))
             .map(|(key, _)| key.to_string())
             .collect();
-        self.settings.extend(patch);
-        write_atomic(&self.file, to_pretty(&self.settings)?.as_bytes()).map_err(|error| error.to_string())?;
+        // Monta o mapa novo numa cópia e só troca a memória depois que o arquivo foi gravado.
+        // Se a gravação falhar, memória e disco continuam iguais ao que eram.
+        let mut next = self.settings.clone();
+        next.extend(patch);
+        write_atomic(&self.file, to_pretty(&next)?.as_bytes()).map_err(|error| error.to_string())?;
+        self.settings = next;
         Ok(changed)
     }
 
@@ -433,22 +447,36 @@ mod tests {
         let open_elsewhere = fs::OpenOptions::new().read(true).share_mode(1).open(dir.path().join(SETTINGS_FILE)).unwrap();
         assert!(config.set(json!({ "theme": "light" })).is_err());
         drop(open_elsewhere);
+        // A memória também continua com o valor anterior: só troca depois de gravar.
+        assert_eq!(config.get()["theme"], "dark");
         assert_eq!(read_file(dir.path()), before);
         assert_eq!(file_names(dir.path()), [std::ffi::OsString::from(SETTINGS_FILE)], "o temporário da gravação falha não pode ficar para trás");
     }
 
+    /// O Node é obrigatório nos testes de paridade quando o CI ou o ambiente pedem.
+    fn node_required() -> bool {
+        std::env::var_os("CI").is_some() || std::env::var_os("SPEAKTOALL_REQUIRE_NODE").is_some()
+    }
+
     /// Roda um trecho de JS no Node e devolve a saída. Devolve `None` se o Node não estiver
-    /// instalado; nesse caso os testes de paridade com o Electron ficam sem efeito.
+    /// instalado; nesse caso os testes de paridade com o Electron ficam sem efeito — a não ser
+    /// que `CI` ou `SPEAKTOALL_REQUIRE_NODE` estejam definidos, quando a ausência falha.
     fn node(script: &str, stdin: &str) -> Option<String> {
         use std::io::Write;
-        let mut child = std::process::Command::new("node")
+        let mut child = match std::process::Command::new("node")
             .arg("-e")
             .arg(script)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
-            .ok()?;
+        {
+            Ok(child) => child,
+            Err(error) if node_required() => {
+                panic!("o Node é obrigatório para os testes de paridade (CI/SPEAKTOALL_REQUIRE_NODE), mas não rodou: {error}")
+            }
+            Err(_) => return None,
+        };
         child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
         let output = child.wait_with_output().ok()?;
         assert!(output.status.success(), "node falhou: {}", String::from_utf8_lossy(&output.stderr));

@@ -1,4 +1,4 @@
-// Bootstrap do app: instância única, estado compartilhado, comandos IPC, janela e bandeira.
+// Bootstrap do app: instância única, estado compartilhado, comandos IPC, janela e bandeja.
 // Porte de `src/main/main.js` no que já existe nesta fase.
 
 pub mod commands;
@@ -11,13 +11,14 @@ pub mod windows;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
+use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
 pub use commands::{i18n_get, settings_get, settings_set};
 
 use crate::{config::Config, i18n::I18n};
 
-/// Aberto pelo login do Windows: começa só na bandeira.
+/// Aberto pelo login do Windows: começa só na bandeja.
 const HIDDEN_ARG: &str = "--hidden";
 
 pub fn run() {
@@ -29,11 +30,22 @@ pub fn run() {
         // Tem de ser o primeiro plugin: a segunda instância precisa ser reconhecida antes de
         // qualquer estado existir. Ela entrega os argumentos à primeira e sai; a primeira mostra a janela.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| windows::show_main(app)))
+        // Argumento do login: o app abre escondido na bandeja e só mostra a janela quando chamado.
+        .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN_ARG]).build())
+        // Links externos (`open-external`) passam pelo navegador padrão do sistema.
+        .plugin(tauri_plugin_opener::init())
         .manage(Mutex::new(config))
         .invoke_handler(tauri::generate_handler![
             commands::settings_get,
             commands::settings_set,
-            commands::i18n_get
+            commands::i18n_get,
+            commands::open_external,
+            commands::window_minimize,
+            commands::window_toggle_maximize,
+            commands::window_close,
+            commands::window_toggle_fullscreen,
+            commands::window_is_fullscreen,
+            commands::window_is_maximized
         ])
         .setup(|app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
@@ -42,6 +54,8 @@ pub fn run() {
             app.manage(Mutex::new(i18n));
 
             tray::create(app.handle())?;
+            // Mantém o registro do Windows igual ao `startWithWindows` salvo (só no app empacotado).
+            sync_autostart(app.handle());
             // Aberto pelo login do Windows, já configurado: começa só na bandeja, e a janela
             // nasce na primeira vez que for aberta. Na primeira execução a janela aparece,
             // para o usuário fazer a configuração inicial.
@@ -54,6 +68,12 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => windows::on_close_requested(window.app_handle(), api),
             WindowEvent::ThemeChanged(_) => windows::theme_changed(window.app_handle()),
+            // Não existe evento próprio de tela cheia: o `Resized` serve para os dois sentidos.
+            WindowEvent::Resized(_) => {
+                if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                    windows::sync_fullscreen(&window);
+                }
+            }
             _ => {}
         })
         .build(tauri::generate_context!())
@@ -67,6 +87,20 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// Sincroniza o início automático com o Windows. Só no app empacotado: em `cargo run` (debug)
+/// não mexe no registro da máquina de desenvolvimento.
+pub(crate) fn sync_autostart<R: Runtime>(app: &AppHandle<R>) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let enabled = settings(app).is_truthy("startWithWindows");
+    let manager = app.autolaunch();
+    let result = if enabled { manager.enable() } else { manager.disable() };
+    if let Err(error) = result {
+        eprintln!("[autostart] não foi possível {} o início com o Windows: {error}", if enabled { "ativar" } else { "desativar" });
+    }
 }
 
 /// Configurações travadas para leitura ou escrita.
