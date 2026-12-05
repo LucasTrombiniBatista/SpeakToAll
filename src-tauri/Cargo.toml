@@ -1,0 +1,35 @@
+[package]
+name = "speaktoall"
+version = "0.1.12"
+description = "Fale. Vira texto. Em qualquer lugar."
+authors = ["Lucas Trombini B"]
+edition = "2021"
+
+# A casca Tauri é um pacote independente: não herda nenhum workspace da raiz do repositório.
+[workspace]
+
+[lib]
+name = "speaktoall_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+dirs = "7"
+tempfile = "3"
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -2,11 +2,31 @@
    (titleBarOverlay, 36px). Sem bordas: o topo some no fundo. */
 .titlebar {
   height: 36px; -webkit-app-region: drag;
+  display: flex; justify-content: flex-end; align-items: stretch;
   background: linear-gradient(to right, var(--sta-soft) 232px, var(--sta-bg) 232px);
 }
 .app { display: grid; grid-template-columns: 232px 1fr; height: calc(100vh - 36px); }
 .fullscreen .titlebar { display: none; }
 .fullscreen .app { height: 100vh; }
+
+/* Barra de título do Tauri: a janela não tem decoração nativa, então os botões de minimizar,
+   maximizar/restaurar e fechar são desenhados aqui, na mesma faixa de 36px. No Electron os
+   botões nativos ficam no titleBarOverlay e estes continuam escondidos. */
+.titlebar-buttons { display: none; height: 100%; }
+.tauri .titlebar-buttons { display: flex; }
+.titlebar-btn {
+  display: grid; place-items: center; width: 46px; height: 36px; padding: 0;
+  border: 0; background: transparent; color: var(--sta-ink); cursor: default;
+  -webkit-app-region: no-drag;
+}
+.titlebar-btn:hover { background: var(--sta-line); }
+.titlebar-btn:active { background: var(--sta-soft); }
+.titlebar-close:hover { background: #E81123; color: #FFFFFF; }
+.titlebar-close:active { background: #C50F1F; color: #FFFFFF; }
+.titlebar-btn svg { fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
+.titlebar-btn .tb-restore { display: none; }
+.titlebar.maximized .tb-max { display: none; }
+.titlebar.maximized .tb-restore { display: block; }
 
 /* Texto da interface não é selecionável; só o conteúdo (campos, nota, resumo, segmentos, chat). */
 body { user-select: none; -webkit-user-select: none; cursor: default; }

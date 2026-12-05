@@ -9,6 +9,24 @@ npm start       # electron .
 
 O hook de teclado (`uiohook-napi`) vem pré-compilado; não precisa de compilador C++.
 
+## App Tauri (migração em andamento)
+
+A versão em Tauri 2 (Rust) cresce em `src-tauri/`, ao lado do Electron, que continua sendo o app lançado. O plano e o estado de cada fase estão em [migracao-tauri.md](migracao-tauri.md).
+
+```bash
+cd src-tauri
+SPEAKTOALL_DATA_DIR=/caminho/temporario cargo run   # abre a janela principal
+cargo run -- --hidden                               # começa só na bandeja
+cargo test                                          # inclui a paridade de config com o config.js (precisa do Node)
+cargo clippy --all-targets -- -D warnings
+```
+
+- **Pasta de dados:** `%APPDATA%\speaktoall`, a mesma do Electron. Use `SPEAKTOALL_DATA_DIR` para não mexer nas configurações reais, principalmente com o Electron aberto.
+- **Ponte:** `src/renderer/common/wp-tauri.js` cria o mesmo `window.wp` do preload, só quando `window.__TAURI__` existe. Canal `notes:get` → comando `notes_get`. O que ainda não foi migrado rejeita com "Não implementado na Fase N".
+- **Barra de título:** sem `titleBarOverlay` no Tauri; os botões minimizar/maximizar/fechar são HTML e só aparecem com a classe `tauri` no `<html>`. F11 alterna a tela cheia e Esc sai dela.
+- **Paridade no CI:** com `CI` ou `SPEAKTOALL_REQUIRE_NODE` definido, os testes de paridade falham se o Node não rodar.
+- **Diferença intencional:** no Tauri, sair da tela cheia pelo F11/Esc grava `windowMode: 'windowed'`; no Electron o F11 não muda a preferência.
+
 ## Só a interface (sem Electron)
 
 Abra `src/renderer/main/index.html` no navegador. Sem preload, `wp-mock.js` cria um `window.wp` falso com notas de exemplo e download/transcrição/chat simulados.

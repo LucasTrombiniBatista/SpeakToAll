@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SpeakToAll</title>
   <link rel="icon" href="../../../assets/icon.svg">
@@ -21,7 +21,23 @@
     <span class="splash-word"><span style="--i:0">S</span><span style="--i:1">p</span><span style="--i:2">e</span><span style="--i:3">a</span><span style="--i:4">k</span><span style="--i:5">T</span><span style="--i:6">o</span><span style="--i:7">A</span><span style="--i:8">l</span><span style="--i:9">l</span></span>
     <span class="splash-bar"></span>
   </div>
-  <div class="titlebar" aria-hidden="true"></div>
+  <!-- No Electron esta faixa é só a área arrastável (os botões nativos ficam no titleBarOverlay).
+       No Tauri a janela não tem decoração, então os botões são desenhados aqui. O CSS só os
+       mostra quando <html> tem a classe `tauri`, adicionada pelo main.js. -->
+  <div class="titlebar" data-tauri-drag-region="deep">
+    <div class="titlebar-buttons">
+      <button class="titlebar-btn" id="tb-min" type="button" aria-label="Minimizar" title="Minimizar" data-i18n-aria="attr.minimizar" data-i18n-title="attr.minimizar">
+        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.5 5h7"/></svg>
+      </button>
+      <button class="titlebar-btn" id="tb-max" type="button" aria-label="Maximizar" title="Maximizar" data-i18n-aria="attr.maximizar" data-i18n-title="attr.maximizar">
+        <svg class="tb-max" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" rx="0.5"/></svg>
+        <svg class="tb-restore" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M3.5 3.5v-2h5v5h-2"/><rect x="1.5" y="3.5" width="5" height="5" rx="0.5"/></svg>
+      </button>
+      <button class="titlebar-btn titlebar-close" id="tb-close" type="button" aria-label="Fechar" title="Fechar" data-i18n-aria="attr.fechar-janela" data-i18n-title="attr.fechar-janela">
+        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.8 1.8l6.4 6.4M8.2 1.8L1.8 8.2"/></svg>
+      </button>
+    </div>
+  </div>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="logo-mark" viewBox="0 0 100 100">
       <circle cx="50" cy="50" r="50" fill="#0B0B0D"/>
@@ -533,6 +549,7 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="../common/wp-tauri.js"></script>
   <script src="../common/wp-mock.js"></script>
   <script src="../common/audio.js"></script>
   <script src="jingle.js"></script>

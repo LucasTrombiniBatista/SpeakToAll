@@ -100,6 +100,69 @@ function applyTheme() {
   else document.documentElement.dataset.theme = settings.theme;
 }
 
+/* ---------- barra de título (só Tauri) ---------- */
+// No Tauri a janela abre sem decoração (`decorations: false`): os botões de minimizar,
+// maximizar/restaurar e fechar são os desta faixa. No Electron a classe nunca entra e os
+// botões continuam escondidos, com os nativos no titleBarOverlay.
+function setupTauriWindow() {
+  document.documentElement.classList.add('tauri');
+  const bar = $('.titlebar');
+  const warn = (action) => (error) => console.warn(`[wp-tauri] ${action} falhou`, error);
+
+  const syncMaximized = async () => {
+    try {
+      const maximized = await api.windowIsMaximized();
+      bar.classList.toggle('maximized', maximized);
+      // O mesmo botão vira "Restaurar" quando a janela está maximizada. Atualiza as chaves
+      // de i18n junto, para o próximo applyI18n (troca de idioma) já sair com o texto certo.
+      const key = maximized ? 'attr.restaurar' : 'attr.maximizar';
+      const label = t(key, {}, maximized ? 'Restaurar' : 'Maximizar');
+      const button = $('#tb-max');
+      button.dataset.i18nAria = key;
+      button.dataset.i18nTitle = key;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+    } catch (error) { console.warn('[wp-tauri] estado de maximizado falhou', error); }
+  };
+
+  // Diferença intencional em relação ao Electron: lá o F11 alterna a tela cheia sem mudar a
+  // preferência salva e o Esc não sai da tela cheia. Aqui o Esc também sai e, ao deixar a tela
+  // cheia com `windowMode` salvo em `fullscreen`, gravamos `windowed` para a janela não abrir
+  // em tela cheia na próxima vez.
+  // O estado é lido pelo evento, não pelo retorno do comando: o Rust só emite
+  // `window:fullscreen` depois que a janela realmente mudou de estado.
+  api.on('window:fullscreen', (on) => {
+    if (on || settings.windowMode !== 'fullscreen') return;
+    saveSetting('windowMode', 'windowed').catch(warn('salvar modo de janela'));
+  });
+  const toggleFullscreen = () => api.windowToggleFullscreen().catch(warn('alternar tela cheia'));
+
+  // F11 alterna e Esc sai quando está em tela cheia. Durante a captura de atalho as teclas
+  // pertencem ao `swallowKey`/hook: ignorar aqui evita que F11 ou Esc mexam na janela no meio
+  // da captura.
+  addEventListener('keydown', (e) => {
+    if (capturingHotkey) return;
+    if (e.key === 'F11') {
+      if (e.repeat) return;
+      e.preventDefault();
+      toggleFullscreen();
+    } else if (e.key === 'Escape' && document.body.classList.contains('fullscreen')) {
+      e.preventDefault();
+      toggleFullscreen();
+    }
+  }, true);
+
+  $('#tb-min').addEventListener('click', () => api.windowMinimize().catch(warn('minimizar')));
+  $('#tb-max').addEventListener('click', () => api.windowToggleMaximize().then(syncMaximized).catch(warn('maximizar')));
+  $('#tb-close').addEventListener('click', () => api.windowClose().catch(warn('fechar')));
+  // Maximizar/restaurar não tem evento próprio no Tauri: o resize cobre o botão, o duplo
+  // clique na faixa arrastável e o arrastar para as bordas da tela.
+  addEventListener('resize', syncMaximized);
+  syncMaximized();
+  // Tela cheia inicial não gera evento (a interface ainda não tinha carregado).
+  api.windowIsFullscreen().then((on) => document.body.classList.toggle('fullscreen', !!on)).catch(warn('estado de tela cheia'));
+}
+
 function renderEngine(st) {
   const pill = $('#engine-status .pill');
   pill.classList.toggle('ok', !!st.ready);
@@ -989,6 +1052,8 @@ window.addEventListener('resize', closeCtxMenu);
 (async function init() {
   [settings, dict] = await Promise.all([api.getSettings(), api.i18n()]);
   applyI18n();
+  // Depois de carregar `settings`: o Esc precisa saber o `windowMode` salvo.
+  if (api.isTauri) setupTauriWindow();
   applyTheme();
   renderHotkey();
   bindSettings();
@@ -1002,7 +1067,13 @@ window.addEventListener('resize', closeCtxMenu);
     $('#ob-upgrade-note').hidden = false;
     openOnboarding(1);
   }
-  api.on('settings:changed', (s) => { settings = s; });
+  api.on('settings:changed', (s) => {
+    const themeChanged = settings.theme !== s.theme;
+    settings = s;
+    // No Tauri o Rust também aplica a janela; aqui repintamos o CSS. Só quando o tema mudou
+    // (o saveSetting já chama applyTheme, mas pode haver mudança vinda da bandeja).
+    if (api.isTauri && themeChanged) applyTheme();
+  });
   api.on('plugins:changed', renderPlugins);
   api.on('plugins:notice', ({ name, message }) => toast(`${name}: ${message}`));
   renderPlugins();
