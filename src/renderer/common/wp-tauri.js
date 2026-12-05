@@ -13,7 +13,7 @@
   const listen = tauri.event.listen;
 
   // A mesma allowlist do preload: evento fora dela é erro de programação, não um no-op.
-  const EVENTS = ['settings:changed', 'engine:progress', 'engine:status', 'jobs:update', 'notes:changed', 'ai:chunk', 'dictation:state', 'plugins:changed', 'plugins:notice', 'update:status', 'update:notice', 'window:fullscreen', 'window:shown', 'audio:level'];
+  const EVENTS = ['settings:changed', 'engine:progress', 'engine:status', 'jobs:update', 'notes:changed', 'ai:chunk', 'dictation:state', 'plugins:changed', 'plugins:notice', 'update:status', 'update:notice', 'window:fullscreen', 'window:shown', 'audio:level', 'meeting:ended'];
   const EDIT_COMMANDS = ['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'];
 
   // Métodos que ainda não existem no Rust falham com uma mensagem clara, para a
@@ -135,7 +135,8 @@
     dictationStop: () => invoke('dictation_stop'), // {wav: caminho | null, durationMs, micSilent}
     dictationCancel: () => invoke('dictation_cancel'),
     meetingStart: ({ mic = true } = {}) => invoke('meeting_start', { mic: !!mic }),
-    meetingStop: ({ title = '' } = {}) => invoke('meeting_stop', { title }), // id da nota ou null
+    meetingStatus: () => invoke('meeting_status'), // {active, elapsedMs}
+    meetingStop: ({ title = '' } = {}) => invoke('meeting_stop', { title }), // {id, warning} ou null
     meetingCancel: () => invoke('meeting_cancel'),
     pickAudioFiles: () => invoke('transcribe_pick_files'), // null (cancelou) ou [{name, id} | {name, error}]
     importAudioPaths: (paths) => invoke('transcribe_import', { paths }),

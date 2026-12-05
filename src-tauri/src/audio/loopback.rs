@@ -36,7 +36,12 @@ pub struct MeetingOptions {
     /// WAV estéreo bruto que a gravação escreve.
     pub raw_path: PathBuf,
     pub on_level: LevelFn,
+    /// Chamado quando a thread termina sozinha (erro ou limite de tempo), nunca depois de um `finish`:
+    /// `(motivo, aviso)` com motivo `"limit"` ou `"error"`.
+    pub on_end: EndFn,
 }
+
+pub type EndFn = Arc<dyn Fn(&'static str, Option<String>) + Send + Sync>;
 
 /// O que se sabe logo depois de abrir as fontes.
 #[derive(Clone, Debug)]
@@ -54,6 +59,8 @@ pub struct MeetingOutcome {
     pub frames: u64,
     pub mic: TrackStats,
     pub system: TrackStats,
+    /// Erro no meio da gravação: o que foi gravado até ali foi guardado.
+    pub warning: Option<String>,
 }
 
 pub struct Meeting {
@@ -61,9 +68,19 @@ pub struct Meeting {
     thread: JoinHandle<Result<MeetingOutcome>>,
     started: MeetingStarted,
     raw_path: PathBuf,
+    began: Instant,
 }
 
 impl Meeting {
+    pub fn raw_path(&self) -> &Path {
+        &self.raw_path
+    }
+
+    /// Tempo desde o início da reunião.
+    pub fn elapsed(&self) -> std::time::Duration {
+        self.began.elapsed()
+    }
+
     pub fn started(&self) -> &MeetingStarted {
         &self.started
     }
@@ -89,6 +106,14 @@ impl Meeting {
 /// Abre as fontes (até 5 s cada) e começa a gravar. Sem mic (desligado ou com falha) a trilha esquerda
 /// fica em zeros; sem loopback a direita. Sem nenhuma das duas é erro.
 pub fn start(backend: Arc<dyn Backend>, options: MeetingOptions) -> Result<Meeting> {
+    // O loopback abre primeiro: um microfone travado no driver não pode impedir a captura do sistema.
+    let sys_open = match backend.open(Kind::Loopback, None) {
+        Ok(opened) => Some(opened),
+        Err(error) => {
+            eprintln!("[reunião] sem som do sistema ({error}); trilha do sistema ficará em zeros");
+            None
+        }
+    };
     let mic_open = if options.mic {
         match backend.open(Kind::Mic, options.mic_spec.as_deref()) {
             Ok(opened) => Some(opened),
@@ -99,13 +124,6 @@ pub fn start(backend: Arc<dyn Backend>, options: MeetingOptions) -> Result<Meeti
         }
     } else {
         None
-    };
-    let sys_open = match backend.open(Kind::Loopback, None) {
-        Ok(opened) => Some(opened),
-        Err(error) => {
-            eprintln!("[reunião] sem som do sistema ({error}); trilha do sistema ficará em zeros");
-            None
-        }
     };
     if mic_open.is_none() && sys_open.is_none() {
         bail!("Nenhuma fonte de áudio disponível");
@@ -131,7 +149,7 @@ pub fn start(backend: Arc<dyn Backend>, options: MeetingOptions) -> Result<Meeti
             .name("speaktoall-meeting".into())
             .spawn(move || record(options, mic, sys, sink, stop, (mic_guard, sys_guard)))?
     };
-    Ok(Meeting { stop, thread, started, raw_path })
+    Ok(Meeting { stop, thread, started, raw_path, began: Instant::now() })
 }
 
 fn record(
@@ -150,61 +168,94 @@ fn record(
     let mut last_sys_level = 0f32;
     let start = Instant::now();
     let mut next = start + TICK;
-    while !stop.load(Ordering::SeqCst) && start.elapsed().as_secs_f64() < options.max_secs {
-        std::thread::sleep(next.saturating_duration_since(Instant::now()));
-        next += TICK;
-        let wall = start.elapsed().as_secs_f64();
-        mic_samples.clear();
-        sys_samples.clear();
-        if let Some(reader) = mic.as_mut() {
-            reader.pump(&mut mic_samples, &mut clock)?;
+    // Um erro no meio (driver, reamostrador, disco cheio) não pode perder a reunião: o laço devolve o
+    // erro, o que já foi gravado é fechado e a reunião segue para a fila com um aviso.
+    let looped: Result<()> = (|| {
+        while !stop.load(Ordering::SeqCst) && start.elapsed().as_secs_f64() < options.max_secs {
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            next += TICK;
+            let wall = start.elapsed().as_secs_f64();
+            mic_samples.clear();
+            sys_samples.clear();
+            if let Some(reader) = mic.as_mut() {
+                reader.pump(&mut mic_samples, &mut clock)?;
+            }
+            if let Some(reader) = sys.as_mut() {
+                reader.pump(&mut sys_samples, &mut clock)?;
+                // Loopback em silêncio não entrega pacotes: a trilha acompanha o mestre com zeros.
+                let target = mic.as_ref().map_or(wall, Reader::pos_secs) - LAG_S;
+                reader.heartbeat(target, &mut sys_samples)?;
+            }
+            if mic.is_none() {
+                // Sem mic a trilha esquerda é zero, do mesmo tamanho da do sistema.
+                mic_samples.resize(sys_samples.len(), 0.0);
+            } else if sys.is_none() {
+                sys_samples.resize(mic_samples.len(), 0.0);
+            }
+            // Nível: o maior entre as duas trilhas, um por bloco de 128 ms da trilha mestre.
+            sys_meter.push(&sys_samples, |level| last_sys_level = level);
+            mic_meter.push(&mic_samples, |level| (options.on_level)(level.max(last_sys_level)));
+            dual.mic.extend(mic_samples.iter());
+            dual.sys.extend(sys_samples.iter());
+            interleaved.clear();
+            dual.drain_into(false, &mut interleaved);
+            sink.write(&interleaved)?;
         }
-        if let Some(reader) = sys.as_mut() {
-            reader.pump(&mut sys_samples, &mut clock)?;
-            // Loopback em silêncio não entrega pacotes: a trilha acompanha o mestre com zeros.
-            let target = mic.as_ref().map_or(wall, Reader::pos_secs) - LAG_S;
-            reader.heartbeat(target, &mut sys_samples)?;
+        Ok(())
+    })();
+    let mut warning = looped.err().map(|error| format!("{error:#}"));
+    let total = start.elapsed().as_secs_f64();
+    mic_samples.clear();
+    sys_samples.clear();
+    let tail: Result<()> = (|| {
+        // Com a captura em erro os leitores não são confiáveis: só descarrega o que já está na fila.
+        if warning.is_none() {
+            if let Some(reader) = mic.as_mut() {
+                reader.finish(total, &mut clock, &mut mic_samples)?;
+            }
+            if let Some(reader) = sys.as_mut() {
+                reader.finish(total, &mut clock, &mut sys_samples)?;
+            }
         }
         if mic.is_none() {
-            // Sem mic a trilha esquerda é zero, do mesmo tamanho da do sistema.
             mic_samples.resize(sys_samples.len(), 0.0);
         } else if sys.is_none() {
             sys_samples.resize(mic_samples.len(), 0.0);
         }
-        // Nível: o maior entre as duas trilhas, um por bloco de 128 ms da trilha mestre.
-        sys_meter.push(&sys_samples, |level| last_sys_level = level);
-        mic_meter.push(&mic_samples, |level| (options.on_level)(level.max(last_sys_level)));
         dual.mic.extend(mic_samples.iter());
         dual.sys.extend(sys_samples.iter());
         interleaved.clear();
-        dual.drain_into(false, &mut interleaved);
+        dual.drain_into(true, &mut interleaved);
         sink.write(&interleaved)?;
+        Ok(())
+    })();
+    if let Err(error) = tail {
+        warning.get_or_insert_with(|| format!("{error:#}"));
     }
-    let total = start.elapsed().as_secs_f64();
-    mic_samples.clear();
-    sys_samples.clear();
-    if let Some(reader) = mic.as_mut() {
-        reader.finish(total, &mut clock, &mut mic_samples)?;
+    let frames = sink.finalize().map_err(|error| anyhow!("não foi possível fechar o WAV da reunião ({}): {error:#}", raw_path.display()))? / 2;
+    if !stop.load(Ordering::SeqCst) {
+        (options.on_end)(if warning.is_some() { "error" } else { "limit" }, warning.clone());
     }
-    if let Some(reader) = sys.as_mut() {
-        reader.finish(total, &mut clock, &mut sys_samples)?;
-    }
-    if mic.is_none() {
-        mic_samples.resize(sys_samples.len(), 0.0);
-    } else if sys.is_none() {
-        sys_samples.resize(mic_samples.len(), 0.0);
-    }
-    dual.mic.extend(mic_samples.iter());
-    dual.sys.extend(sys_samples.iter());
-    interleaved.clear();
-    dual.drain_into(true, &mut interleaved);
-    sink.write(&interleaved)?;
-    let frames = sink.finalize()? / 2;
     Ok(MeetingOutcome {
         raw_path,
         frames,
         mic: mic.as_ref().map_or((0, 0, 0), Reader::stats),
         system: sys.as_ref().map_or((0, 0, 0), Reader::stats),
+        warning,
+    })
+}
+
+/// Reaproveita o WAV bruto de uma gravação que terminou em erro (cabeçalho fechado, mas a thread falhou
+/// ao finalizar): se houver quadros, devolve o resultado com um aviso.
+pub fn recover(raw_path: &Path, reason: &str) -> Option<MeetingOutcome> {
+    let reader = hound::WavReader::open(raw_path).ok()?;
+    let frames = u64::from(reader.duration());
+    (frames > 0).then(|| MeetingOutcome {
+        raw_path: raw_path.to_path_buf(),
+        frames,
+        mic: (0, 0, 0),
+        system: (0, 0, 0),
+        warning: Some(reason.to_string()),
     })
 }
 
@@ -213,6 +264,7 @@ pub struct MeetingClip {
     pub path: PathBuf,
     pub duration_ms: f64,
     pub frames: u64,
+    pub warning: Option<String>,
 }
 
 /// Mixagem offline: normaliza cada trilha, soma, normaliza o mono e apaga o WAV bruto.
@@ -223,9 +275,13 @@ pub fn mix_down(outcome: &MeetingOutcome, final_path: &Path) -> Result<MeetingCl
         dsp::normalize_wav_file(&mixed, final_path)
     })();
     let _ = std::fs::remove_file(&mixed);
+    if let Err(error) = result {
+        // Falhou: o WAV bruto é a única cópia da reunião e fica em disco.
+        let _ = std::fs::remove_file(final_path);
+        return Err(anyhow!("{error:#}. O áudio bruto da reunião foi mantido em {}", outcome.raw_path.display()));
+    }
     let _ = std::fs::remove_file(&outcome.raw_path);
-    result?;
-    Ok(MeetingClip { path: final_path.to_path_buf(), duration_ms: frames_to_ms(outcome.frames), frames: outcome.frames })
+    Ok(MeetingClip { path: final_path.to_path_buf(), duration_ms: frames_to_ms(outcome.frames), frames: outcome.frames, warning: outcome.warning.clone() })
 }
 
 #[cfg(test)]
@@ -244,6 +300,7 @@ mod tests {
             max_secs: MEETING_MAX_SECS,
             raw_path: dir.join("raw.wav"),
             on_level: Arc::new(move |l| sink.lock().unwrap().push(l)),
+            on_end: Arc::new(|_, _| {}),
         };
         (options, levels)
     }
@@ -345,11 +402,43 @@ mod tests {
         let backend = Arc::new(Synthetic::default());
         let (mut options, _) = options(dir.path(), true);
         options.max_secs = 0.5;
+        let ended = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = ended.clone();
+        options.on_end = Arc::new(move |reason, warning| sink.lock().unwrap().push((reason, warning)));
         let meeting = start(backend.clone(), options).unwrap();
         std::thread::sleep(Duration::from_millis(1100));
         assert!(meeting.is_finished());
+        assert_eq!(*ended.lock().unwrap(), vec![("limit", None)], "o fim por limite avisa a interface");
         let outcome = meeting.finish().unwrap();
         assert!(outcome.frames < 16000 * 3 / 2);
         assert_eq!(backend.open_count(), 0);
+    }
+
+    #[test]
+    fn mixagem_que_falha_mantem_o_wav_bruto_e_diz_onde() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("raw.wav");
+        std::fs::write(&raw, "isto não é um WAV").unwrap();
+        let outcome = MeetingOutcome { raw_path: raw.clone(), frames: 10, mic: (0, 0, 0), system: (0, 0, 0), warning: None };
+        let error = mix_down(&outcome, &dir.path().join("final.wav")).err().unwrap().to_string();
+        assert!(error.contains("raw.wav"), "{error}");
+        assert!(raw.is_file(), "o bruto é a única cópia da reunião");
+        assert!(!dir.path().join("final.wav").exists());
+    }
+
+    #[test]
+    fn wav_bruto_de_uma_gravacao_interrompida_e_recuperado() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("raw.wav");
+        let mut sink = WavSink::create(&raw, 2, SAMPLE_RATE).unwrap();
+        sink.write(&vec![0.1; 16000 * 2]).unwrap();
+        sink.finalize().unwrap();
+        let outcome = recover(&raw, "disco cheio").unwrap();
+        assert_eq!(outcome.frames, 16000);
+        assert_eq!(outcome.warning.as_deref(), Some("disco cheio"));
+        // Sem áudio gravado não há o que recuperar.
+        let empty = dir.path().join("vazio.wav");
+        WavSink::create(&empty, 2, SAMPLE_RATE).unwrap().finalize().unwrap();
+        assert!(recover(&empty, "x").is_none());
     }
 }

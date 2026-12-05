@@ -446,8 +446,8 @@ function setMeetingUi(live) {
 }
 
 // Relógio e barras da reunião, iguais nos dois caminhos. `levels` recebe um RMS por bloco de 128 ms.
-function runMeetingClock(levels) {
-  const t0 = performance.now();
+function runMeetingClock(levels, elapsedMs = 0) {
+  const t0 = performance.now() - elapsedMs;
   const tick = () => {
     const el = performance.now() - t0;
     $('#meeting-clock').textContent = fmtClock(el).padStart(8, '00:');
@@ -484,6 +484,7 @@ async function startMeetingNative() {
   const off = api.on('audio:level', ({ source, level }) => { if (source === 'meeting') levels.push(level); });
   try {
     const started = await api.meetingStart({ mic: $('#meeting-mic').checked });
+    if (started.alreadyRunning) { off(); return resumeMeetingNative(started.elapsedMs); }
     if (started.micFellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
   } catch (err) {
     off();
@@ -492,6 +493,16 @@ async function startMeetingNative() {
   meeting = { native: true, off, timer: null };
   setMeetingUi(true);
   runMeetingClock(levels);
+}
+
+// A janela recarregou no meio de uma reunião: o Rust continua gravando, então volta ao modo ao vivo.
+async function resumeMeetingNative(elapsedMs) {
+  if (meeting) return;
+  const levels = [];
+  const off = api.on('audio:level', ({ source, level }) => { if (source === 'meeting') levels.push(level); });
+  meeting = { native: true, off, timer: null };
+  setMeetingUi(true);
+  runMeetingClock(levels, elapsedMs);
 }
 
 async function stopMeeting() {
@@ -505,7 +516,11 @@ async function stopMeeting() {
     current.off();
     setMeetingUi(false);
     // O Rust fecha o WAV, mixa as trilhas e põe na fila (a reunião vira nota como o `meeting:done`).
-    try { id = await api.meetingStop({ title }); } catch (err) { toast(errMsg(err)); }
+    try {
+      const stopped = await api.meetingStop({ title });
+      id = stopped && stopped.id;
+      if (stopped && stopped.warning) toast(t('js.meeting-partial', {}, 'A gravação foi interrompida por um erro; só parte da reunião foi guardada.'));
+    } catch (err) { toast(errMsg(err)); }
   } else {
     const { wav, durationMs } = await current.rec.stop();
     setMeetingUi(false);
@@ -513,6 +528,11 @@ async function stopMeeting() {
   }
   if (id) renderJob({ id, name: title, status: 'queued', progress: 0, segments: [] }, $('#meeting-jobs'));
   $('#meeting-clock').textContent = '00:00:00';
+}
+if (api.isTauri) {
+  // A reunião terminou sozinha (limite de 4 h ou erro de captura): guarda o que foi gravado.
+  api.on('meeting:ended', () => { if (meeting && meeting.native) stopMeeting(); });
+  api.meetingStatus().then((s) => { if (s.active) resumeMeetingNative(s.elapsedMs); }).catch(() => {});
 }
 $('#meeting-btn').addEventListener('click', () => (meeting ? stopMeeting() : startMeeting()));
 

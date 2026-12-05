@@ -28,7 +28,7 @@ use std::{
 };
 
 use capture::Backend;
-use loopback::{Meeting, MeetingClip, MeetingOptions, MeetingStarted};
+use loopback::{EndFn, Meeting, MeetingClip, MeetingOptions, MeetingStarted};
 use mic::{LevelFn, MicDevice, RecordOptions, Recording, Started};
 
 /// Resultado do ditado: o WAV (já normalizado e sem o silêncio das pontas) fica numa pasta
@@ -44,6 +44,8 @@ struct Slots {
     dictation: Option<Recording>,
     mic_test: Option<Recording>,
     meeting: Option<Meeting>,
+    /// Último clipe do ditado entregue por `stop_dictation`; é apagado quando o próximo chega e ao sair.
+    last_clip: Option<PathBuf>,
 }
 
 /// Estado compartilhado do áudio: o backend (dispositivos reais ou sintéticos) e as gravações em andamento.
@@ -116,6 +118,11 @@ impl AudioService {
         }
         let path = self.temp_file("dictation", ".wav")?;
         wav::write_wav_file(&path, &samples).map_err(text)?;
+        // Só o clipe mais recente existe. Fase 5: o ditado deve consumir este clipe dentro do Rust (por um
+        // id opaco guardado aqui), nunca por um caminho vindo do renderer.
+        if let Some(previous) = crate::lock(&self.slots).last_clip.replace(path.clone()) {
+            let _ = std::fs::remove_file(previous);
+        }
         Ok(DictationClip { path: Some(path), duration_ms: mic::frames_to_ms(samples.len() as u64), mic_silent: outcome.mic_silent })
     }
 
@@ -149,14 +156,14 @@ impl AudioService {
     }
 
     /// Começa a reunião. Uma reunião já em andamento é um erro (a interface só tem um botão).
-    pub fn start_meeting(&self, mic: bool, mic_spec: Option<String>, on_level: LevelFn) -> Result<MeetingStarted, String> {
+    pub fn start_meeting(&self, mic: bool, mic_spec: Option<String>, on_level: LevelFn, on_end: EndFn) -> Result<MeetingStarted, String> {
         // Mesmo uma reunião que parou sozinha no limite de 4 h continua aqui até alguém chamar
         // `stop_meeting`: o áudio gravado não pode se perder por um clique em "Iniciar".
         if crate::lock(&self.slots).meeting.is_some() {
             return Err("Já existe uma reunião em andamento".into());
         }
         let raw_path = self.temp_file("meeting", ".raw.wav")?;
-        let meeting = loopback::start(self.backend.clone(), MeetingOptions { mic, mic_spec, max_secs: loopback::MEETING_MAX_SECS, raw_path, on_level }).map_err(text)?;
+        let meeting = loopback::start(self.backend.clone(), MeetingOptions { mic, mic_spec, max_secs: loopback::MEETING_MAX_SECS, raw_path, on_level, on_end }).map_err(text)?;
         let started = meeting.started().clone();
         let leftover = crate::lock(&self.slots).meeting.replace(meeting);
         if let Some(leftover) = leftover {
@@ -171,13 +178,29 @@ impl AudioService {
         let Some(meeting) = crate::lock(&self.slots).meeting.take() else {
             return Ok(None);
         };
-        let outcome = meeting.finish().map_err(text)?;
+        let raw_path = meeting.raw_path().to_path_buf();
+        let outcome = match meeting.finish() {
+            Ok(outcome) => outcome,
+            // A thread falhou ao fechar: se o WAV bruto tem áudio, a reunião segue para a fila com um aviso.
+            Err(error) => match loopback::recover(&raw_path, &text(&error)) {
+                Some(outcome) => outcome,
+                None => {
+                    let _ = std::fs::remove_file(&raw_path);
+                    return Err(text(error));
+                }
+            },
+        };
         if outcome.frames == 0 {
             let _ = std::fs::remove_file(&outcome.raw_path);
             return Ok(None);
         }
         let path = self.temp_file("meeting", ".wav")?;
         loopback::mix_down(&outcome, &path).map(Some).map_err(text)
+    }
+
+    /// Tempo da reunião em andamento (`None` se não há).
+    pub fn meeting_elapsed(&self) -> Option<std::time::Duration> {
+        crate::lock(&self.slots).meeting.as_ref().map(Meeting::elapsed)
     }
 
     pub fn cancel_meeting(&self) {
@@ -193,6 +216,9 @@ impl AudioService {
 
     /// Fim do app: solta todas as fontes abertas e apaga o que ficou pela metade.
     pub fn shutdown(&self) {
+        if let Some(clip) = crate::lock(&self.slots).last_clip.take() {
+            let _ = std::fs::remove_file(clip);
+        }
         self.cancel_dictation();
         self.stop_mic_test();
         self.cancel_meeting();

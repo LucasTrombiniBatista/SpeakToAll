@@ -87,7 +87,11 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    fs::copy(from, to)?;
+    if let Err(error) = fs::copy(from, to) {
+        // Cópia pela metade (disco cheio): não deixa um destino truncado para trás.
+        let _ = fs::remove_file(to);
+        return Err(error);
+    }
     let _ = fs::remove_file(from);
     Ok(())
 }

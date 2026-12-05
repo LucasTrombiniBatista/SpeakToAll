@@ -567,28 +567,35 @@ pub trait Backend: Send + Sync {
     fn close(&self, id: usize);
 }
 
-/// Dispositivos reais. A thread de áudio (e o registro COM do aviso de dispositivo padrão) só nasce
-/// no primeiro uso, não na abertura do app.
+/// Dispositivos reais. Cada tipo de fonte tem a sua própria thread de áudio, criada só no primeiro uso:
+/// um driver de microfone travado não bloqueia o loopback, a listagem nem o fechamento. Os ids de
+/// fonte levam o tipo no bit mais baixo (`id * 2 + 1` para loopback), porque cada thread numera os seus.
 #[derive(Default)]
 pub struct System {
-    handle: OnceLock<AudioHandle>,
+    mic: OnceLock<AudioHandle>,
+    loopback: OnceLock<AudioHandle>,
 }
 
 impl System {
-    fn handle(&self) -> &AudioHandle {
-        self.handle.get_or_init(AudioHandle::spawn)
+    fn handle(&self, kind: Kind) -> &AudioHandle {
+        let cell = if kind == Kind::Mic { &self.mic } else { &self.loopback };
+        cell.get_or_init(AudioHandle::spawn)
     }
 }
 
 impl Backend for System {
     fn list(&self) -> Result<Vec<ListEntry>> {
-        self.handle().list()
+        // A thread do loopback atende a listagem (a do microfone é a que costuma travar).
+        self.handle(Kind::Loopback).list()
     }
     fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
-        self.handle().open(kind, spec)
+        let mut opened = self.handle(kind).open(kind, spec)?;
+        opened.id = opened.id * 2 + usize::from(kind == Kind::Loopback);
+        Ok(opened)
     }
     fn close(&self, id: usize) {
-        self.handle().close(id);
+        let kind = if id % 2 == 1 { Kind::Loopback } else { Kind::Mic };
+        self.handle(kind).close(id / 2);
     }
 }
 

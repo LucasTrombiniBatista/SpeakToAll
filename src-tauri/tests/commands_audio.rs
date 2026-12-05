@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use speaktoall_lib::{
     audio::{
         capture::{Backend, Synthetic},
+        import::{listen_drops, ImportAllowlist},
         AudioService,
     },
     config::{Config, SETTINGS_FILE},
@@ -21,7 +22,7 @@ use speaktoall_lib::{
 };
 use tauri::{
     test::{mock_builder, mock_context, noop_assets, MockRuntime},
-    Listener, Manager,
+    Emitter, Listener, Manager,
 };
 
 type App = tauri::App<MockRuntime>;
@@ -61,6 +62,7 @@ fn fixture(saved: Option<&str>, backend: Synthetic) -> Fixture {
             speaktoall_lib::audio::commands::dictation_stop,
             speaktoall_lib::audio::commands::dictation_cancel,
             speaktoall_lib::audio::commands::meeting_start,
+            speaktoall_lib::audio::commands::meeting_status,
             speaktoall_lib::audio::commands::meeting_stop,
             speaktoall_lib::audio::commands::meeting_cancel,
             speaktoall_lib::audio::commands::transcribe_import
@@ -70,6 +72,9 @@ fn fixture(saved: Option<&str>, backend: Synthetic) -> Fixture {
     let notes = Arc::new(Notes::init(&dir.path().join("notes"), Some(&dir.path().join("audio"))));
     let jobs = Arc::new(Jobs::new(notes.clone(), dir.path().join("tmp"), dir.path().join("audio"), Arc::new(Instant), Arc::new(|_| {})));
     app.manage(Arc::new(AudioService::new(backend.clone() as Arc<dyn Backend>, dir.path().join("tmp"))));
+    let allowlist = Arc::new(ImportAllowlist::default());
+    listen_drops(app.handle(), allowlist.clone());
+    app.manage(allowlist);
     app.manage(notes.clone());
     app.manage(jobs.clone());
     let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into())).build().unwrap();
@@ -235,12 +240,19 @@ fn ditado_cancelado_nao_deixa_nada_aberto() {
 fn reuniao_vira_nota_com_audio_guardado() {
     let fixture = fixture(Some(r#"{"language":"pt"}"#), Synthetic::default());
     let started = invoke(&fixture, "meeting_start", json!({ "mic": true })).unwrap();
-    assert_eq!(started, json!({ "micDevice": "Microfone de teste", "micFellBack": false, "systemDevice": "Alto-falantes de teste" }));
-    // Só uma reunião por vez.
-    assert!(invoke(&fixture, "meeting_start", json!({ "mic": true })).unwrap_err().as_str().unwrap().contains("em andamento"));
+    assert_eq!(started, json!({ "alreadyRunning": false, "micDevice": "Microfone de teste", "micFellBack": false, "systemDevice": "Alto-falantes de teste" }));
+    // Só uma reunião por vez; chamar de novo (a interface recarregou) não abre nada e informa o andamento.
+    let again = invoke(&fixture, "meeting_start", json!({ "mic": true })).unwrap();
+    assert_eq!(again["alreadyRunning"], true);
+    assert!(again["elapsedMs"].as_u64().is_some());
+    let status = invoke(&fixture, "meeting_status", json!({})).unwrap();
+    assert_eq!(status["active"], true);
+    assert_eq!(fixture.backend.opened.lock().unwrap().len(), 2, "só as duas aberturas da primeira chamada");
     std::thread::sleep(Duration::from_millis(1500));
-    let id = invoke(&fixture, "meeting_stop", json!({ "title": "Planejamento" })).unwrap();
-    let id = id.as_str().expect("id da nota").to_string();
+    let stopped = invoke(&fixture, "meeting_stop", json!({ "title": "Planejamento" })).unwrap();
+    assert_eq!(stopped["warning"], Value::Null);
+    let id = stopped["id"].as_str().expect("id da nota").to_string();
+    assert_eq!(invoke(&fixture, "meeting_status", json!({})).unwrap()["active"], false);
     assert_eq!(fixture.backend.open_count(), 0);
 
     let job = wait_done(&fixture.jobs, &id);
@@ -289,7 +301,12 @@ fn importar_por_caminho_decodifica_em_rust_e_enfileira() {
     write_wav(&source, 44100, 2.0);
     let ruim = fixture.dir.path().join("lixo.mp3");
     fs::write(&ruim, "não é áudio ".repeat(300)).unwrap();
-    let results = invoke(&fixture, "transcribe_import", json!({ "paths": [source, ruim, fixture.dir.path().join("sumiu.m4a")] })).unwrap();
+    let sumiu = fixture.dir.path().join("sumiu.m4a");
+    // Sem um arraste anterior o renderer não importa nada.
+    let negado = invoke(&fixture, "transcribe_import", json!({ "paths": [source] })).unwrap();
+    assert!(negado[0]["error"].as_str().unwrap().contains("não autorizado"));
+    fixture.app.emit("tauri://drag-drop", json!({ "paths": [source, ruim, sumiu], "position": { "x": 0, "y": 0 } })).unwrap();
+    let results = invoke(&fixture, "transcribe_import", json!({ "paths": [source, ruim, sumiu] })).unwrap();
     let results = results.as_array().unwrap();
     assert_eq!(results.len(), 3);
     // O primeiro virou nota; os outros dois voltam com o erro, sem derrubar o lote.
@@ -319,6 +336,7 @@ fn importar_sem_save_audio_nao_guarda_o_wav() {
     let fixture = fixture(None, Synthetic::default());
     let source = fixture.dir.path().join("a.wav");
     write_wav(&source, 16000, 1.0);
+    fixture.app.emit("tauri://drag-drop", json!({ "paths": [source] })).unwrap();
     let results = invoke(&fixture, "transcribe_import", json!({ "paths": [source] })).unwrap();
     let id = results[0]["id"].as_str().unwrap().to_string();
     wait_done(&fixture.jobs, &id);

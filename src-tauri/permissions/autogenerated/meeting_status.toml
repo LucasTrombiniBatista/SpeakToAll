@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-meeting-status"
+description = "Enables the meeting_status command without any pre-configured scope."
+commands.allow = ["meeting_status"]
+
+[[permission]]
+identifier = "deny-meeting-status"
+description = "Denies the meeting_status command without any pre-configured scope."
+commands.deny = ["meeting_status"]

@@ -23,7 +23,7 @@ use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
 pub use audio::commands::{
-    dictation_cancel, dictation_start, dictation_stop, meeting_cancel, meeting_start, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
+    dictation_cancel, dictation_start, dictation_stop, meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
     transcribe_pick_files,
 };
 pub use commands::{
@@ -101,6 +101,7 @@ pub fn run() {
             audio::commands::dictation_stop,
             audio::commands::dictation_cancel,
             audio::commands::meeting_start,
+            audio::commands::meeting_status,
             audio::commands::meeting_stop,
             audio::commands::meeting_cancel,
             audio::commands::transcribe_pick_files,
@@ -156,6 +157,10 @@ pub fn run() {
             ));
             // Captura de áudio em Rust: os dispositivos só são abertos quando uma gravação começa.
             app.manage(Arc::new(AudioService::system(data_dir.join("tmp"))));
+            // Arquivos soltos na janela: só esses caminhos podem ser importados pelo renderer.
+            let allowlist = Arc::new(audio::import::ImportAllowlist::default());
+            audio::import::listen_drops(app.handle(), allowlist.clone());
+            app.manage(allowlist);
             app.manage(notes);
             app.manage(jobs);
             app.manage(engine);
@@ -192,6 +197,8 @@ pub fn run() {
         .run(|app, event| {
             // Ao sair: cancela a transcrição em andamento, apaga os WAVs temporários que sobraram e para o motor.
             if let RunEvent::Exit = event {
+                // Reunião em andamento: guarda o que foi gravado (vira nota) antes de soltar os dispositivos.
+                audio::commands::save_meeting_on_exit(app);
                 // Solta o microfone e o som do sistema antes de qualquer outra coisa.
                 if let Some(audio) = app.try_state::<Arc<AudioService>>() {
                     audio.shutdown();

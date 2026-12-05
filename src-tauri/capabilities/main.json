@@ -43,6 +43,7 @@
     "allow-dictation-stop",
     "allow-dictation-cancel",
     "allow-meeting-start",
+    "allow-meeting-status",
     "allow-meeting-stop",
     "allow-meeting-cancel",
     "allow-transcribe-pick-files",

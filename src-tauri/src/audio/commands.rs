@@ -20,7 +20,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
 
 use super::{
-    import::{self, Decoded},
+    loopback::{EndFn, MeetingClip},
+    import::{self, Decoded, ImportAllowlist},
     mic::{self, LevelFn, MicDevice, Started},
     AudioService,
 };
@@ -33,6 +34,9 @@ use crate::{
 
 /// Nível RMS de um bloco de 128 ms: `{ source: "dictation" | "meeting" | "test", level }`.
 pub const LEVEL_EVENT: &str = "audio:level";
+/// A reunião terminou sozinha (erro ou limite de 4 h): `{ reason: "limit" | "error", message }`. A interface
+/// chama `meeting_stop` para guardar o que foi gravado.
+pub const MEETING_ENDED_EVENT: &str = "meeting:ended";
 
 fn level_emitter<R: Runtime>(app: &AppHandle<R>, source: &'static str) -> LevelFn {
     let app = app.clone();
@@ -123,7 +127,8 @@ pub async fn dictation_cancel(audio: State<'_, Arc<AudioService>>) -> Result<(),
     .await
 }
 
-/// Começa a reunião: som do sistema e, se `mic`, o microfone salvo.
+/// Começa a reunião: som do sistema e, se `mic`, o microfone salvo. Se já há uma reunião (a interface
+/// recarregou no meio dela), não abre nada e devolve `{ alreadyRunning: true, elapsedMs }`.
 #[tauri::command]
 pub async fn meeting_start<R: Runtime>(
     app: AppHandle<R>,
@@ -131,28 +136,83 @@ pub async fn meeting_start<R: Runtime>(
     audio: State<'_, Arc<AudioService>>,
     mic: bool,
 ) -> Result<Value, String> {
+    if let Some(elapsed) = audio.meeting_elapsed() {
+        return Ok(json!({ "alreadyRunning": true, "elapsedMs": elapsed.as_millis() as u64 }));
+    }
     let spec = saved_spec(&config);
     let (service, on_level) = (audio.inner().clone(), level_emitter(&app, "meeting"));
-    let started = blocking(move || service.start_meeting(mic, spec, on_level)).await?;
-    Ok(json!({ "micDevice": started.mic_device, "micFellBack": started.mic_fell_back, "systemDevice": started.system_device }))
+    let on_end: EndFn = {
+        let app = app.clone();
+        Arc::new(move |reason, message| {
+            let _ = app.emit(MEETING_ENDED_EVENT, json!({ "reason": reason, "message": message }));
+        })
+    };
+    let started = blocking(move || service.start_meeting(mic, spec, on_level, on_end)).await?;
+    Ok(json!({ "alreadyRunning": false, "micDevice": started.mic_device, "micFellBack": started.mic_fell_back, "systemDevice": started.system_device }))
+}
+
+/// Há reunião em andamento? `{ active, elapsedMs }`; a interface usa ao recarregar para voltar ao modo ao vivo.
+#[tauri::command]
+pub async fn meeting_status(audio: State<'_, Arc<AudioService>>) -> Result<Value, String> {
+    Ok(match audio.meeting_elapsed() {
+        Some(elapsed) => json!({ "active": true, "elapsedMs": elapsed.as_millis() as u64 }),
+        None => json!({ "active": false, "elapsedMs": 0 }),
+    })
 }
 
 /// Para a reunião e a põe na fila (`source: meeting`, áudio guardado, como o `meeting:done`).
-/// Devolve o id da nota, ou `null` se nada foi gravado.
+/// Devolve `{ id, warning }` (`warning` não é nulo se a captura falhou no meio e só parte foi guardada)
+/// ou `null` se nada foi gravado.
 #[tauri::command]
 pub async fn meeting_stop(
     config: State<'_, Mutex<Config>>,
     jobs: State<'_, Arc<Jobs>>,
     audio: State<'_, Arc<AudioService>>,
     title: String,
-) -> Result<Option<String>, String> {
+) -> Result<Value, String> {
     let service = audio.inner().clone();
     let Some(clip) = blocking(move || service.stop_meeting()).await? else {
-        return Ok(None);
+        return Ok(Value::Null);
     };
-    let meta = JobMeta { name: title, duration_ms: clip.duration_ms, source: "meeting".into(), keep_audio: true, language: language_of(&config) };
-    let jobs = jobs.inner().clone();
-    blocking(move || jobs.enqueue_file(meta, &clip.path)).await.map(Some)
+    enqueue_clip(&jobs, clip, title, language_of(&config)).await
+}
+
+async fn enqueue_clip(jobs: &Arc<Jobs>, clip: MeetingClip, title: String, language: Option<String>) -> Result<Value, String> {
+    let meta = JobMeta { name: title, duration_ms: clip.duration_ms, source: "meeting".into(), keep_audio: true, language };
+    let (jobs, path, warning) = (jobs.clone(), clip.path, clip.warning);
+    blocking(move || {
+        let result = jobs.enqueue_file(meta, &path);
+        if result.is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
+        result.map(|id| json!({ "id": id, "warning": warning }))
+    })
+    .await
+}
+
+/// Saída do app no meio de uma reunião: em vez de descartá-la, para a gravação e a põe na fila
+/// (o áudio fica guardado em `audio/`, mesmo que a transcrição seja cancelada pelo encerramento).
+pub fn save_meeting_on_exit<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(audio), Some(jobs), Some(config)) =
+        (app.try_state::<Arc<AudioService>>(), app.try_state::<Arc<Jobs>>(), app.try_state::<Mutex<Config>>())
+    else {
+        return;
+    };
+    if audio.meeting_elapsed().is_none() {
+        return;
+    }
+    match audio.stop_meeting() {
+        Ok(Some(clip)) => {
+            let language = language_of(&config);
+            let meta = JobMeta { name: "Reunião (interrompida ao sair)".into(), duration_ms: clip.duration_ms, source: "meeting".into(), keep_audio: true, language };
+            if let Err(error) = jobs.enqueue_file(meta, &clip.path) {
+                eprintln!("[áudio] não foi possível guardar a reunião ao sair: {error}");
+                let _ = std::fs::remove_file(&clip.path);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => eprintln!("[áudio] não foi possível guardar a reunião ao sair: {error}"),
+    }
 }
 
 #[tauri::command]
@@ -196,9 +256,23 @@ pub async fn transcribe_import(
     config: State<'_, Mutex<Config>>,
     jobs: State<'_, Arc<Jobs>>,
     audio: State<'_, Arc<AudioService>>,
+    allowed: State<'_, Arc<ImportAllowlist>>,
     paths: Vec<String>,
 ) -> Result<Value, String> {
-    import_paths(&config, &jobs, &audio, paths.into_iter().map(PathBuf::from).collect()).await
+    // Só entram caminhos que o próprio Tauri entregou num arraste recente: o renderer não escolhe arquivos.
+    let mut accepted = Vec::new();
+    let mut rejected = Vec::new();
+    for path in paths {
+        match allowed.take(&PathBuf::from(&path)) {
+            Ok(path) => accepted.push(path),
+            Err(error) => rejected.push(json!({ "name": import::file_name(&PathBuf::from(&path)), "error": error })),
+        }
+    }
+    let mut results = import_paths(&config, &jobs, &audio, accepted).await?;
+    if let Value::Array(list) = &mut results {
+        list.extend(rejected);
+    }
+    Ok(results)
 }
 
 async fn import_paths(config: &Mutex<Config>, jobs: &Arc<Jobs>, audio: &Arc<AudioService>, paths: Vec<PathBuf>) -> Result<Value, String> {

@@ -327,8 +327,12 @@ mod tests {
 
     fn ffmpeg_encode(dir: &Path, wav: &Path, name: &str, extra: &[&str]) -> Option<std::path::PathBuf> {
         let out = dir.join(name);
-        let status = Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(wav).args(extra).arg(&out).status().ok()?;
-        status.success().then_some(out)
+        let done = Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(wav).args(extra).arg(&out).status().ok().filter(|status| status.success());
+        // Na CI (ou com SPEAKTOALL_REQUIRE_NODE) a falta do ffmpeg falha o teste em vez de ignorá-lo em silêncio.
+        if done.is_none() && (std::env::var_os("CI").is_some() || std::env::var_os("SPEAKTOALL_REQUIRE_NODE").is_some()) {
+            panic!("o ffmpeg com o codec de {name} é obrigatório na CI, mas não rodou");
+        }
+        done.map(|_| out)
     }
 
     /// mp3, m4a (AAC-LC) e ogg/vorbis precisam de um codificador: usa o ffmpeg quando ele está no PATH.

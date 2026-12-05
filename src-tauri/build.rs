@@ -41,6 +41,7 @@ fn main() {
             "dictation_stop",
             "dictation_cancel",
             "meeting_start",
+            "meeting_status",
             "meeting_stop",
             "meeting_cancel",
             "transcribe_pick_files",
