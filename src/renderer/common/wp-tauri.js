@@ -16,13 +16,9 @@
   const EVENTS = ['settings:changed', 'engine:progress', 'engine:status', 'jobs:update', 'notes:changed', 'ai:chunk', 'dictation:state', 'plugins:changed', 'plugins:notice', 'update:status', 'update:notice', 'window:fullscreen', 'window:shown'];
   const EDIT_COMMANDS = ['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'];
 
-  // Métodos que a Fase 1 ainda não implementa no Rust falham com uma mensagem clara, para a
+  // Métodos que ainda não existem no Rust falham com uma mensagem clara, para a
   // interface abrir sem erro e o usuário saber o que ainda não existe.
-  const notImplemented = (name) => () => Promise.reject(new Error(`Não implementado na Fase 1: ${name}`));
-
-  async function settingsSnapshot() {
-    return invoke('settings_get');
-  }
+  const notImplemented = (name) => () => Promise.reject(new Error(`Ainda não implementado: ${name}`));
 
   // O WAV chega do renderer como ArrayBuffer. O invoke do Tauri 2 manda ArrayBuffer/typed array
   // como corpo cru (application/octet-stream); os outros argumentos vão em cabeçalhos ASCII.
@@ -107,15 +103,16 @@
       if (text) insertText(text);
     },
 
-    // Stubs desta fase: devolvem o formato certo para as telas abrirem sem erro.
-    engineStatus: async () => {
-      const settings = await settingsSnapshot();
-      return { installed: false, ready: false, model: settings.model };
-    },
+    // Motor de reconhecimento (Fase 3). O progresso da instalação chega pelo evento `engine:progress`.
+    engineStatus: () => invoke('engine_status'),
+    detectHardware: () => invoke('engine_hardware'),
+    installEngine: (opts) => invoke('engine_install', { model: opts && opts.model }),
+    cancelInstall: () => invoke('engine_cancel'),
+
+    // Stubs de fases futuras: devolvem o formato certo para as telas abrirem sem erro.
     listPlugins: async () => [],
     updateStatus: async () => ({ state: 'unsupported' }),
     checkPluginUpdates: async () => [],
-    detectHardware: async () => ({ cpu: '', ramGb: 0, gpu: null, recommendedModel: 'small' }),
 
     // Notas e transcrição (Fase 2).
     listNotes: () => invoke('notes_list'),
@@ -138,8 +135,6 @@
     obsidianWrite: (id, data) => invoke('obsidian_write', { id, data }),
     openInObsidian: (rel) => invoke('obsidian_open', { rel }),
 
-    installEngine: notImplemented('installEngine'),
-    cancelInstall: notImplemented('cancelInstall'),
     captureHotkey: notImplemented('captureHotkey'),
     cancelHotkeyCapture: notImplemented('cancelHotkeyCapture'),
     previewOverlay: notImplemented('previewOverlay'),

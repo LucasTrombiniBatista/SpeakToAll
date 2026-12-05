@@ -30,6 +30,23 @@ fn data_dir_from(override_dir: Option<OsString>, appdata: Option<PathBuf>) -> Op
     }
 }
 
+/// Destino de `bundle.resources` para o `server.py` do motor.
+pub const SERVER_SCRIPT: &str = "fw/server.py";
+
+/// `server.py` empacotado com o app (None se o recurso não estiver lá).
+pub fn server_script<R: Runtime>(paths: &tauri::path::PathResolver<R>) -> Option<PathBuf> {
+    let path = paths.resolve(SERVER_SCRIPT, BaseDirectory::Resource).ok()?;
+    path.is_file().then(|| strip_verbatim(path))
+}
+
+/// Tira o prefixo `\\?\` do caminho: o Python e outros programas nem sempre o aceitam.
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if !plain.starts_with("UNC") => PathBuf::from(plain),
+        _ => path,
+    }
+}
+
 /// Pasta com os `<lang>.json`.
 ///
 /// No app instalado eles vêm de `bundle.resources` (resolvido com `BaseDirectory::Resource`).

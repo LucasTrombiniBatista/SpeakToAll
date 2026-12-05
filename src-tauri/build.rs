@@ -30,6 +30,10 @@ fn main() {
             "obsidian_suggest",
             "obsidian_write",
             "obsidian_open",
+            "engine_status",
+            "engine_hardware",
+            "engine_install",
+            "engine_cancel",
         ])),
     )
     .expect("falha no tauri-build");

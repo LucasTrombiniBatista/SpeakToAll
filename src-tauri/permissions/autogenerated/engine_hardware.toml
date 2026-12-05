@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engine-hardware"
+description = "Enables the engine_hardware command without any pre-configured scope."
+commands.allow = ["engine_hardware"]
+
+[[permission]]
+identifier = "deny-engine-hardware"
+description = "Denies the engine_hardware command without any pre-configured scope."
+commands.deny = ["engine_hardware"]

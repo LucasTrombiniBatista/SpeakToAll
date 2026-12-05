@@ -4,12 +4,14 @@
 pub mod ai;
 pub mod commands;
 pub mod config;
+pub mod engine;
 pub mod i18n;
 pub mod integrations;
 pub mod jobs;
 mod js;
 pub mod notes;
 pub mod paths;
+pub mod text;
 pub mod tray;
 pub mod windows;
 
@@ -20,12 +22,19 @@ use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
 pub use commands::{
-    ai_chat, ai_models, ai_summarize, i18n_get, meeting_done, notes_delete, notes_export, notes_get, notes_list, notes_update,
+    ai_chat, ai_models, ai_summarize, engine_cancel, engine_hardware, engine_install, engine_status, i18n_get, meeting_done, notes_delete, notes_export, notes_get, notes_list, notes_update,
     obsidian_open, obsidian_pick_vault, obsidian_status, obsidian_suggest, obsidian_write, settings_get, settings_set,
     transcribe_start,
 };
 
-use crate::{ai::Ai, config::Config, i18n::I18n, jobs::Jobs, notes::Notes};
+use crate::{
+    ai::Ai,
+    config::Config,
+    engine::{server::EngineTranscriber, Engine, Paths as EnginePaths, Sources},
+    i18n::I18n,
+    jobs::Jobs,
+    notes::Notes,
+};
 
 /// Aberto pelo login do Windows: começa só na bandeja.
 const HIDDEN_ARG: &str = "--hidden";
@@ -74,7 +83,11 @@ pub fn run() {
             commands::obsidian_status,
             commands::obsidian_suggest,
             commands::obsidian_write,
-            commands::obsidian_open
+            commands::obsidian_open,
+            commands::engine_status,
+            commands::engine_hardware,
+            commands::engine_install,
+            commands::engine_cancel
         ])
         .setup(move |app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
@@ -92,12 +105,31 @@ pub fn run() {
                     })
                 }),
             );
+            // Motor de reconhecimento: instalação, servidor do ditado e transcrição de arquivos.
+            let engine = {
+                let mut engine_paths = EnginePaths::new(&data_dir);
+                engine_paths.server_override = paths::server_script(app.path());
+                let (status, progress) = (app.handle().clone(), app.handle().clone());
+                Engine::new(
+                    engine_paths,
+                    Sources::official(),
+                    Some(settings(app.handle()).text("model").to_string()),
+                    Arc::new(move |payload| {
+                        let _ = status.emit("engine:status", payload);
+                    }),
+                    Arc::new(move |payload| {
+                        let _ = progress.emit("engine:progress", payload);
+                    }),
+                )
+            };
             let jobs = Arc::new(Jobs::new(
                 notes.clone(),
                 data_dir.join("tmp"),
                 data_dir.join("audio"),
-                // O motor só chega na Fase 3; até lá a transcrição falha com uma mensagem clara.
-                Arc::new(jobs::EnginePending),
+                Arc::new(EngineTranscriber::new(engine.clone(), {
+                    let handle = app.handle().clone();
+                    Arc::new(move || settings(&handle).get())
+                })),
                 {
                     let handle = app.handle().clone();
                     Arc::new(move |payload| {
@@ -107,7 +139,11 @@ pub fn run() {
             ));
             app.manage(notes);
             app.manage(jobs);
+            app.manage(engine);
             app.manage(Arc::new(Ai::new()));
+
+            // Sobe o motor em segundo plano se já estiver instalado; o app abre sem esperar o modelo carregar.
+            commands::start_engine(app.handle());
 
             tray::create(app.handle())?;
             // Mantém o registro do Windows igual ao `startWithWindows` salvo (só no app empacotado).
@@ -135,10 +171,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("erro ao construir o app")
         .run(|app, event| {
-            // Ao sair: cancela a transcrição em andamento e apaga os WAVs temporários que sobraram.
+            // Ao sair: cancela a transcrição em andamento, apaga os WAVs temporários que sobraram e para o motor.
             if let RunEvent::Exit = event {
                 if let Some(jobs) = app.try_state::<Arc<Jobs>>() {
                     jobs.shutdown();
+                }
+                // Mata o servidor do motor e as transcrições de arquivo: nenhum python.exe fica para trás.
+                if let Some(engine) = app.try_state::<Arc<Engine>>() {
+                    engine.shutdown();
                 }
                 return;
             }
