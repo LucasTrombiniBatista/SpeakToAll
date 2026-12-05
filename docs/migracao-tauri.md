@@ -238,12 +238,14 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 **Saída:** um parágrafo por item neste documento (seção 10, "Resultados da Fase 0") e decisão de seguir ou não.
 
 ### Fase 1: Esqueleto e ponte
-- [ ] `src-tauri/` com Tauri 2, `tauri.conf.json`, as duas janelas, capabilities
-- [ ] `data_dir()` apontando para `%APPDATA%\speaktoall` (D6)
-- [ ] `config.rs` (mesmos `DEFAULTS`, migrações de chaves antigas, evento `settings:changed` só com chaves alteradas)
-- [ ] `i18n.rs` lendo `src/common/locales/*.json`
-- [ ] `wp-tauri.js` com todos os métodos de [ipc.md](ipc.md); os não implementados retornam erro claro
-- [ ] Instância única, bandeja básica (Abrir, Sair), fechar para a bandeja
+- [x] `src-tauri/` com Tauri 2, `tauri.conf.json`, capabilities (a janela overlay fica para a Fase 5)
+- [x] `data_dir()` apontando para `%APPDATA%\speaktoall` (D6), com `SPEAKTOALL_DATA_DIR` para testes
+- [x] `config.rs` (mesmos `DEFAULTS`, migrações de chaves antigas, evento `settings:changed` só com chaves alteradas; paridade testada contra o `config.js`)
+- [x] `i18n.rs` lendo `src/common/locales/*.json`
+- [x] `wp-tauri.js` com todos os métodos de [ipc.md](ipc.md); os não implementados retornam erro claro
+- [x] Instância única, bandeja básica (Abrir, Sair), fechar para a bandeja com a janela destruída
+- [x] Barra de título própria (min/max/fechar, F11/Esc), tema, `windowMode`, iniciar com o Windows (`--hidden`), colar pelo menu via plugin de clipboard
+- [ ] Medir a RAM com a interface real (pendente)
 - **Pronto quando:** a janela principal abre, lê e grava configurações, e troca tema e idioma.
 
 ### Fase 2: Notas, jobs, IA e Obsidian (Rust puro, sem Win32)
