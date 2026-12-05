@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  .pill {
+    display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 22px;
+    border-radius: 22px; background: rgba(14, 15, 19, .92);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  }
+  .bar { width: 4px; height: 6px; border-radius: 2px; background: #5b8cff; transition: height 50ms linear; }
+</style>
+<div class="pill" id="pill"></div>
+<script>
+  const pill = document.getElementById('pill');
+  const bars = Array.from({ length: 16 }, () => pill.appendChild(Object.assign(document.createElement('div'), { className: 'bar' })));
+  window.__TAURI__.event.listen('level', (e) => {
+    const lv = e.payload; // 16 valores de 0 a 1
+    bars.forEach((b, i) => { b.style.height = (6 + lv[i] * 26) + 'px'; });
+  });
+</script>
