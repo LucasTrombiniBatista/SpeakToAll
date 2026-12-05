@@ -258,3 +258,31 @@ async fn comando_de_instalacao_so_roda_um_por_vez() {
     assert!(!env.engine.is_busy());
     assert!(env.engine.begin_install_command().is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn extracao_do_runtime_e_atomica() {
+    // Zip truncado: a extração falha no meio. Nada de `fw` pela metade nem de `fw.tmp` esquecido.
+    let zip = good_zip();
+    let truncated = zip[..zip.len() / 2].to_vec();
+    let fake = serve(move |path| if path == "/runtime.zip" { Reply::file(&truncated, true) } else { Reply::Status(404) });
+    let env1 = env(fake_sources, &fake.url());
+    assert!(env1.engine.install(None).await.is_err());
+    assert!(!env1.paths.fw.exists() && !env1.paths.fw_staging().exists());
+    assert!(!env1.paths.runtime_ok());
+
+    // Um runtime antigo (outra versão) continua no lugar enquanto o novo não estiver completo.
+    let fake = serve(|_| Reply::Status(503));
+    let env2 = env(fake_sources, &fake.url());
+    fs::create_dir_all(&env2.paths.fw).unwrap();
+    fs::write(env2.paths.fw.join("VERSION"), "v0").unwrap();
+    assert!(env2.engine.install(None).await.is_err());
+    assert_eq!(fs::read_to_string(env2.paths.fw.join("VERSION")).unwrap(), "v0");
+    assert!(!env2.paths.fw_staging().exists());
+
+    // Com o zip bom, o antigo é trocado de uma vez e a pasta de trabalho some.
+    let fake = full_fake(true);
+    let env3 = env(fake_sources, &fake.url());
+    fs::create_dir_all(env3.paths.fw.join("lixo")).unwrap();
+    env3.engine.install(None).await.unwrap();
+    assert!(env3.paths.runtime_ok() && !env3.paths.fw.join("lixo").exists() && !env3.paths.fw_staging().exists());
+}

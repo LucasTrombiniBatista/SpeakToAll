@@ -153,6 +153,9 @@ pub async fn engine_cancel(engine: State<'_, Arc<Engine>>) -> Result<(), String>
 /// Chaves que mudam a linha de comando do servidor: precisam reiniciar o motor.
 const ENGINE_RESTART_KEYS: [&str; 5] = ["model", "language", "initialPrompt", "threads", "transcriptionQuality"];
 
+/// Espera sem novas mudanças antes de reiniciar o motor.
+const ENGINE_RESTART_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Sobe (ou reinicia) o motor com as configurações atuais, sem bloquear quem chamou.
 /// Falhas só vão para o log, como no Electron: o status mostra que o motor não está pronto.
 pub(crate) fn start_engine<R: Runtime>(app: &AppHandle<R>) {
@@ -515,9 +518,10 @@ fn apply_changes<R: Runtime>(app: &AppHandle<R>, changed: &[String]) {
     }
     // Como o RESTART_KEYS do main.js: nunca no meio de uma instalação (quem instala sobe o motor no fim).
     if changed.iter().any(|key| ENGINE_RESTART_KEYS.contains(&key.as_str())) {
-        let busy = app.try_state::<Arc<Engine>>().is_some_and(|engine| engine.is_busy());
-        if !busy {
-            start_engine(app);
+        // Adiado: quem digita o prompt inicial não deve gerar um python.exe por tecla.
+        if let Some(engine) = app.try_state::<Arc<Engine>>().map(|engine| engine.inner().clone()) {
+            let handle = app.clone();
+            engine.debounce_restart(ENGINE_RESTART_DELAY, move || start_engine(&handle));
         }
     }
 }

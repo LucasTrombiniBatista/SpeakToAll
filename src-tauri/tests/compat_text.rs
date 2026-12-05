@@ -161,7 +161,7 @@ fn conversao_opencc_igual_ao_opencc_js() {
 #[test]
 fn threads_iguais_ao_js() {
     let cases = [json!({}), json!({ "threads": 0 }), json!({ "threads": 1 }), json!({ "threads": 2 }), json!({ "threads": 3 }), json!({ "threads": 6 }),
-        json!({ "threads": 8 }), json!({ "threads": 64 }), json!({ "threads": -1 }), json!({ "threads": 2.5 }), json!({ "threads": null })];
+        json!({ "threads": 8 }), json!({ "threads": 64 }), json!({ "threads": -1 }), json!({ "threads": 2.5 }), json!({ "threads": null }), json!({ "threads": "4" }), json!({ "threads": "2" }), json!({ "threads": "64" }), json!({ "threads": "0" }), json!({ "threads": true })];
     let Some(expected) = electron(&json!({ "threads": cases })) else { return };
     let cpus = expected["cpus"].as_u64().unwrap() as usize;
     for (case, expected) in cases.iter().zip(expected["threads"].as_array().unwrap()) {

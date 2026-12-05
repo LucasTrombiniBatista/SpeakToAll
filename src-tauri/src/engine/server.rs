@@ -20,11 +20,13 @@ use tokio::{
     sync::watch,
 };
 
-use super::{hardware, no_window, Cancel, Engine, EngineError, ServerEntry, BLOCKED_BY_POLICY, BLOCKED_BY_POLICY_CODE};
+use super::{hardware, job::Job, no_window, Cancel, Engine, EngineError, ServerEntry, BLOCKED_BY_POLICY, BLOCKED_BY_POLICY_CODE};
 use crate::{js, lock, text};
 
 /// Quanto o servidor pode levar para aceitar conexões (carregar o modelo na memória).
 const START_TIMEOUT: Duration = Duration::from_secs(120);
+/// Tempo máximo de uma transcrição curta no servidor.
+const INFERENCE_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL_EVERY: Duration = Duration::from_millis(300);
 
 /// Como o processo terminou.
@@ -63,11 +65,20 @@ async fn killed(signal: &mut watch::Receiver<bool>) {
 type Spawned = (Arc<Managed>, Option<ChildStdout>, Option<ChildStderr>);
 
 /// Sobe o processo (sem janela) e entrega a tarefa que o vigia. Precisa de um runtime do Tokio ativo.
-fn spawn_managed(mut command: Command, pipes: bool) -> Result<Spawned, String> {
+fn spawn_managed(mut command: Command, pipes: bool, job: Option<&Job>) -> Result<Spawned, String> {
     let stdio = || if pipes { Stdio::piped() } else { Stdio::null() };
     command.stdin(Stdio::null()).stdout(stdio()).stderr(stdio()).kill_on_drop(true);
     no_window(&mut command);
-    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let mut child = command.spawn().map_err(|error| spawn_error_code(&error))?;
+    // Dentro do job, o processo morre junto com o app, mesmo se o app for morto à força.
+    #[cfg(windows)]
+    if let (Some(job), Some(handle)) = (job, child.raw_handle()) {
+        if !job.assign(handle) {
+            eprintln!("[engine] não foi possível pôr o processo no job do Windows");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = job;
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (kill, mut kill_signal) = watch::channel(false);
     let (exit_sender, exit) = watch::channel(None);
@@ -83,6 +94,15 @@ fn spawn_managed(mut command: Command, pipes: bool) -> Result<Spawned, String> {
         let _ = exit_sender.send(Some(Exit { code }));
     });
     Ok((Arc::new(Managed { kill, exit }), stdout, stderr))
+}
+
+/// Código curto do erro ao iniciar o processo (`ENOENT`, `EACCES`...), como o `err.code` do Node.
+fn spawn_error_code(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => "ENOENT".into(),
+        std::io::ErrorKind::PermissionDenied => "EACCES".into(),
+        _ => error.raw_os_error().map_or_else(|| format!("{:?}", error.kind()), |code| format!("os error {code}")),
+    }
 }
 
 /// Uma porta livre em 127.0.0.1.
@@ -156,48 +176,78 @@ impl Engine {
         command
     }
 
-    fn register(&self, process: &Arc<Managed>) {
-        let mut state = lock(&self.state);
+    /// Põe o processo na lista dos vivos (para matar tudo ao sair ou reinstalar). Com a trava já em mãos.
+    fn register_locked(state: &mut super::State, process: &Arc<Managed>) {
         state.processes.retain(|process| process.exit().is_none());
         state.processes.push(process.clone());
+    }
+
+    /// Mata todo processo do motor (servidor e transcrições de arquivo) e espera saírem.
+    pub(super) async fn kill_all_and_wait(&self, timeout: Duration) {
+        let processes = {
+            let mut state = lock(&self.state);
+            state.ready = false;
+            state.server = None;
+            std::mem::take(&mut state.processes)
+        };
+        for process in &processes {
+            process.kill();
+        }
+        let _ = tokio::time::timeout(timeout, async {
+            for process in &processes {
+                process.wait_exit().await;
+            }
+        })
+        .await;
+        self.emit_status();
     }
 
     /// Sobe o servidor com as configurações dadas e espera ele aceitar conexões (até 120 s).
     /// Durante a instalação os arquivos são apagados e trocados: quem instala sobe o motor no fim.
     pub async fn start(self: &Arc<Self>, settings: &Value) -> Result<Value, EngineError> {
         let model = model_of(settings);
-        let generation = {
+        // Tudo sob a mesma trava: instalação, nova geração e retirada do servidor antigo. Outro
+        // `start` concorrente vê a geração nova e desiste, sem deixar dois servidores vivos.
+        let (generation, previous, was_ready) = {
             let mut state = lock(&self.state);
             if state.install.is_some() {
                 return Err(EngineError::new("Instalação do motor em andamento"));
             }
             state.generation += 1;
             state.model = model.clone();
-            state.generation
+            let was_ready = std::mem::take(&mut state.ready);
+            (state.generation, state.server.take(), was_ready)
         };
-        self.stop();
+        if let Some(previous) = previous {
+            previous.process.kill();
+        }
+        if was_ready {
+            self.emit_status();
+        }
         let installed = model.as_deref().filter(|model| self.paths.runtime_ok() && self.paths.model_ok(model));
         let Some(model) = installed else {
             self.emit_status();
             return Err(EngineError::new("Engine ou modelo não instalado"));
         };
         let port = free_port().map_err(|error| EngineError::new(error.to_string()))?;
-        if self.is_installing() {
-            return Err(EngineError::new("Instalação do motor em andamento"));
-        }
         let args = self.server_args(settings, model, &["--port".into(), port.to_string().into()]);
-        let (process, ..) = spawn_managed(self.python_command(args), false)
-            .map_err(|error| EngineError::new(format!("Motor encerrou (código {error})")))?;
-        self.register(&process);
-        {
+        // Confere a instalação e a geração, sobe o processo e o registra sob a mesma trava: uma
+        // instalação que comece no meio não encontra um python.exe novo que ela não conhece.
+        let process = {
             let mut state = lock(&self.state);
+            if state.install.is_some() {
+                return Err(EngineError::new("Instalação do motor em andamento"));
+            }
             if state.generation != generation {
-                // Outro `start` ou um `stop` chegou no meio: este processo já nasceu velho.
-                process.kill();
+                // Outro `start` ou um `stop` chegou no meio.
                 return Err(EngineError::new("Motor encerrou"));
             }
+            let (process, ..) = spawn_managed(self.python_command(args), false, self.job.as_ref())
+                .map_err(|code| EngineError::new(format!("Motor encerrou (código {code})")))?;
+            Self::register_locked(&mut state, &process);
             state.server = Some(ServerEntry { id: generation, port, process: process.clone() });
-        }
+            process
+        };
         // Quando o processo sai (por conta própria ou morto), o motor deixa de estar pronto.
         let engine = self.clone();
         let watched = process.clone();
@@ -304,10 +354,11 @@ impl Engine {
             .local
             .post(url)
             .query(&[("language", language.unwrap_or(""))])
+            .timeout(INFERENCE_TIMEOUT)
             .body(wav)
             .send()
             .await
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| if error.is_timeout() { "Motor sem resposta (120 s)".to_string() } else { error.to_string() })?;
         if !response.status().is_success() {
             return Err(format!("Motor HTTP {}", response.status().as_u16()));
         }
@@ -353,8 +404,8 @@ impl Engine {
         let base = stt_base(wav_path);
         let extra: Vec<OsString> = vec!["--file".into(), wav_path.into(), "--out".into(), base.clone().into()];
         let args = self.server_args(settings, &model, &extra);
-        let (process, stdout, stderr) = spawn_managed(self.python_command(args), true)?;
-        self.register(&process);
+        let (process, stdout, stderr) = spawn_managed(self.python_command(args), true, self.job.as_ref())?;
+        Self::register_locked(&mut lock(&self.state), &process);
 
         let segments = Arc::new(Mutex::new(Vec::<Value>::new()));
         let handler = {

@@ -163,16 +163,27 @@ impl Engine {
         result
     }
 
-    /// Runtime: zip do Release (ou o zip local de `Sources::runtime_zip`).
+    /// Runtime: zip do Release (ou o zip local de `Sources::runtime_zip`). A extração é atômica:
+    /// vai para `bin/fw.tmp` e só vira `bin/fw` depois de conferida, então um runtime pela metade
+    /// nunca passa no `runtime_ok`.
     async fn install_runtime(&self, cancel: &Cancel) -> Result<(), String> {
         if self.paths.runtime_ok() {
             return Ok(());
         }
-        self.stop_and_wait(Duration::from_secs(5)).await; // o Windows trava o python.exe em uso
-        let fw = self.paths.fw.clone();
-        remove_dir_retrying(&fw).await?;
-        tokio::fs::create_dir_all(&fw).await.map_err(|error| error.to_string())?;
-        let zip_path = fw.join("runtime.zip");
+        // O Windows trava o python.exe em uso: para o servidor e qualquer transcrição de arquivo.
+        self.kill_all_and_wait(Duration::from_secs(5)).await;
+        let staging = self.paths.fw_staging();
+        let result = self.extract_runtime(&staging, cancel).await;
+        if result.is_err() {
+            let _ = remove_dir_retrying(&staging).await;
+        }
+        result
+    }
+
+    async fn extract_runtime(&self, staging: &Path, cancel: &Cancel) -> Result<(), String> {
+        remove_dir_retrying(staging).await?;
+        tokio::fs::create_dir_all(staging).await.map_err(|error| error.to_string())?;
+        let zip_path = staging.join("runtime.zip");
         match &self.sources.runtime_zip {
             Some(local) => {
                 tokio::fs::copy(local, &zip_path).await.map_err(|error| format!("{}: {error}", local.display()))?;
@@ -180,13 +191,15 @@ impl Engine {
             }
             None => download(self, &self.sources.runtime_url, &zip_path, "engine", true, cancel, RUNTIME_MB).await?,
         }
-        let (from, to) = (zip_path.clone(), fw.clone());
+        let (from, to) = (zip_path.clone(), staging.to_path_buf());
         tokio::task::spawn_blocking(move || expand(&from, &to)).await.map_err(|error| error.to_string())??;
         let _ = tokio::fs::remove_file(&zip_path).await;
-        if !self.paths.runtime_ok() {
+        if !super::runtime_dir_ok(staging) {
             return Err("Pacote do motor incompleto".into());
         }
-        Ok(())
+        // Só agora o runtime antigo (incompleto ou de outra versão) sai do caminho.
+        remove_dir_retrying(&self.paths.fw).await?;
+        tokio::fs::rename(staging, &self.paths.fw).await.map_err(|error| error.to_string())
     }
 
     /// Modelo CTranslate2: lista os arquivos do repositório e baixa os pequenos primeiro; o

@@ -27,10 +27,28 @@ pub fn default_threads(logical: usize) -> usize {
 pub fn threads_for(requested: Option<&Value>, logical: usize) -> f64 {
     let default = default_threads(logical) as f64;
     let requested = match requested {
-        Some(value) if js::is_truthy(Some(value)) => value.as_f64().unwrap_or(default),
+        Some(value) if js::is_truthy(Some(value)) => js_number(value).filter(|number| !number.is_nan()).unwrap_or(default),
         _ => default,
     };
     requested.min(default)
+}
+
+/// `Number(valor)` do JS para número, texto e booleano (o `Math.min("4", 4)` do original aceitava "4").
+/// `None` quando o JS daria `NaN`; quem chama cai no padrão em vez de passar "NaN" ao servidor.
+fn js_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        Value::String(text) => {
+            let text = js::trim(text);
+            if text.is_empty() {
+                Some(0.0)
+            } else {
+                text.parse::<f64>().ok().filter(|number| number.is_finite())
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Pela CPU e RAM: na CPU o large-v3-turbo leva quase o tempo do próprio áudio, o small
@@ -115,6 +133,10 @@ mod tests {
         assert_eq!(threads_for(None, logical_cpus()), max);
         assert_eq!(threads_for(Some(&json!(1)), logical_cpus()), 1.0);
         assert_eq!(threads_for(Some(&json!(6)), 8), 4.0);
+        // Texto numérico vale como número (`Math.min("4", 4)`); texto que não é número cai no padrão.
+        assert_eq!(threads_for(Some(&json!("2")), 8), 2.0);
+        assert_eq!(threads_for(Some(&json!("64")), 8), 4.0);
+        assert_eq!(threads_for(Some(&json!("abc")), 8), 4.0);
     }
 
     #[test]

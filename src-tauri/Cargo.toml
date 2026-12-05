@@ -32,7 +32,7 @@ ferrous-opencc = "0.4"
 # Descompacta o runtime do motor (zip do Release) sem depender do PowerShell.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Memória total para recomendar o modelo.
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

@@ -13,12 +13,14 @@
 
 pub mod download;
 pub mod hardware;
+pub mod job;
 pub mod server;
 
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use regex::Regex;
@@ -121,8 +123,12 @@ impl Paths {
 
     /// Runtime completo: versão certa, python e servidor presentes.
     pub fn runtime_ok(&self) -> bool {
-        let version = fs::read_to_string(self.fw.join("VERSION")).map(|text| text.trim() == RUNTIME_VERSION).unwrap_or(false);
-        version && self.python().exists() && self.fw.join("server.py").exists()
+        runtime_dir_ok(&self.fw)
+    }
+
+    /// Pasta de trabalho da instalação do runtime: o zip é extraído aqui e só vira `fw` inteiro.
+    pub fn fw_staging(&self) -> PathBuf {
+        self.bin.join("fw.tmp")
     }
 
     /// A pasta do modelo só conta como pronta com o `model.bin` (o último arquivo baixado) e o `config.json`.
@@ -130,6 +136,12 @@ impl Paths {
         let dir = self.model_dir(id);
         dir.join("model.bin").exists() && dir.join("config.json").exists()
     }
+}
+
+/// `dir` tem um runtime completo: versão certa, python e servidor.
+pub(crate) fn runtime_dir_ok(dir: &Path) -> bool {
+    let version = fs::read_to_string(dir.join("VERSION")).map(|text| text.trim() == RUNTIME_VERSION).unwrap_or(false);
+    version && dir.join("python").join("python.exe").exists() && dir.join("server.py").exists()
 }
 
 /// De onde vêm os downloads. Em produção são os endereços oficiais; os testes apontam para um servidor falso.
@@ -221,6 +233,10 @@ pub struct Engine {
     on_status: Emitter,
     on_progress: Emitter,
     state: Mutex<State>,
+    /// Mata os processos do motor se o app morrer (Windows).
+    job: Option<job::Job>,
+    /// Contador do adiamento de reinícios (ver `debounce_restart`).
+    restart_ticket: std::sync::atomic::AtomicU64,
 }
 
 /// Marca que o comando de instalação está em andamento; solta ao ser destruída.
@@ -239,10 +255,10 @@ impl Engine {
         let _ = fs::create_dir_all(&paths.models);
         remove_legacy(&paths);
         // O download usa o proxy do sistema; o servidor local (127.0.0.1) nunca passa por proxy.
-        let http = reqwest::Client::builder().build().expect("não foi possível criar o cliente HTTP");
+        let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).read_timeout(Duration::from_secs(60)).build().expect("não foi possível criar o cliente HTTP");
         let local = reqwest::Client::builder().no_proxy().build().expect("não foi possível criar o cliente HTTP");
         let state = State { model: model.filter(|model| !model.is_empty()), ..State::default() };
-        Arc::new(Engine { paths, sources, http, local, on_status, on_progress, state: Mutex::new(state) })
+        Arc::new(Engine { paths, sources, http, local, on_status, on_progress, state: Mutex::new(state), job: job::Job::new(), restart_ticket: std::sync::atomic::AtomicU64::new(0) })
     }
 
     pub fn paths(&self) -> &Paths {
@@ -302,6 +318,20 @@ impl Engine {
         Some(InstallGuard(self.clone()))
     }
 
+    /// Adia `action` por `delay`; uma nova chamada nesse intervalo cancela a anterior (quem digita o
+    /// prompt inicial não deve gerar um python.exe por tecla). Não roda se houver instalação em curso.
+    pub fn debounce_restart(self: &Arc<Self>, delay: std::time::Duration, action: impl FnOnce() + Send + 'static) {
+        use std::sync::atomic::Ordering;
+        let ticket = self.restart_ticket.fetch_add(1, Ordering::SeqCst) + 1;
+        let engine = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            if engine.restart_ticket.load(Ordering::SeqCst) == ticket && !engine.is_busy() {
+                action();
+            }
+        });
+    }
+
     /// Cancela o download em andamento (`engine:cancel`).
     pub fn cancel(&self) {
         if let Some(install) = &lock(&self.state).install {
@@ -357,6 +387,30 @@ mod tests {
         assert_eq!(recommended, ["small"]);
         assert_eq!(model_spec("tiny").unwrap().size_mb, 75);
         assert!(model_spec("inexistente").is_none());
+    }
+
+    #[tokio::test]
+    async fn reinicios_seguidos_viram_um_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new(Paths::new(dir.path()), Sources::official(), None, Arc::new(|_| {}), Arc::new(|_| {}));
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        for _ in 0..5 {
+            let runs = runs.clone();
+            engine.debounce_restart(std::time::Duration::from_millis(100), move || {
+                runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Durante uma instalação o reinício é descartado.
+        let _guard = engine.begin_install_command().unwrap();
+        let runs2 = runs.clone();
+        engine.debounce_restart(std::time::Duration::from_millis(10), move || {
+            runs2.fetch_add(10, std::sync::atomic::Ordering::SeqCst);
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

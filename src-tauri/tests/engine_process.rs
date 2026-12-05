@@ -33,6 +33,8 @@ fn fake_engine(args: &[String]) {
     let mode = if flag("--file").is_some() { "file" } else { "serve" };
     fs::write(format!("args-{mode}.txt"), args.join("\n")).unwrap();
     fs::write(format!("pid-{mode}.txt"), std::process::id().to_string()).unwrap();
+    let mut pids = fs::OpenOptions::new().create(true).append(true).open(format!("pids-{mode}.txt")).unwrap();
+    writeln!(pids, "{}", std::process::id()).unwrap();
     if let Some(code) = behavior.strip_prefix("exit:") {
         std::process::exit(code.parse::<u32>().unwrap() as i32);
     }
@@ -120,6 +122,10 @@ struct Fixture {
 
 /// Runtime falso pronto, com o modelo `tiny` e o comportamento pedido (`behavior.txt`).
 fn setup(behavior: &str) -> Fixture {
+    setup_with(behavior, |_| Sources::official())
+}
+
+fn setup_with(behavior: &str, sources: impl FnOnce(&Paths) -> Sources) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::new(dir.path());
     fs::create_dir_all(paths.fw.join("python")).unwrap();
@@ -136,7 +142,7 @@ fn setup(behavior: &str) -> Fixture {
     let statuses = Arc::new(Mutex::new(Vec::new()));
     let engine = Engine::new(
         paths.clone(),
-        Sources::official(),
+        sources(&paths),
         Some("tiny".into()),
         { let statuses = statuses.clone(); Arc::new(move |value| statuses.lock().unwrap().push(value)) },
         Arc::new(|_| {}),
@@ -432,6 +438,42 @@ async fn transcritor_da_fila_aplica_o_pos_processamento_do_chines() {
     assert_eq!(progress.lock().unwrap().len(), 3);
 }
 
+/// Dois `start` ao mesmo tempo: um deles perde, e só um servidor continua vivo.
+async fn start_concorrente_deixa_um_servidor_so() {
+    let fixture = setup("");
+    let config = settings();
+    let (a, b) = tokio::join!(fixture.engine.start(&config), fixture.engine.start(&config));
+    assert!(a.is_ok() || b.is_ok(), "{a:?} {b:?}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let pids = read(&fixture, "pids-serve.txt");
+    let alive = pids.lines().filter(|pid| pid_alive(pid)).count();
+    assert_eq!(alive, 1, "pids: {pids}");
+    assert_eq!(fixture.engine.status()["ready"], true);
+    fixture.engine.shutdown_for_test();
+}
+
+/// Instalar o runtime com o servidor e uma transcrição em andamento mata os dois antes de trocar os arquivos.
+async fn instalar_o_runtime_mata_os_processos_que_seguram_os_arquivos() {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, content) in [("VERSION", &b"v1"[..]), ("python/python.exe", b"MZ"), ("server.py", b"")] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(content).unwrap();
+    }
+    let zip_bytes = writer.finish().unwrap().into_inner();
+    let zip_file = tempfile::NamedTempFile::new().unwrap();
+    fs::write(zip_file.path(), zip_bytes).unwrap();
+    let zip_path = zip_file.path().to_path_buf();
+    let fixture = setup_with("", |_| Sources { runtime_url: String::new(), runtime_zip: Some(zip_path), hugging_face: String::new() });
+    fixture.engine.start(&settings()).await.unwrap();
+    let serve_pid = read(&fixture, "pid-serve.txt");
+    // Runtime de outra versão: a instalação precisa trocá-lo, o que exige o python.exe parado.
+    fs::write(fixture.paths.fw.join("VERSION"), "v0").unwrap();
+    fixture.engine.install(None).await.unwrap();
+    wait_gone(&serve_pid);
+    assert!(fixture.paths.runtime_ok());
+    assert_eq!(fixture.engine.status()["ready"], false);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Execução
 
@@ -477,6 +519,8 @@ fn main() -> ExitCode {
         cancelar_a_transcricao_de_arquivo_mata_o_processo,
         falha_do_processo_de_arquivo,
         transcritor_da_fila_aplica_o_pos_processamento_do_chines,
+        start_concorrente_deixa_um_servidor_so,
+        instalar_o_runtime_mata_os_processos_que_seguram_os_arquivos,
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     let (mut passed, mut failed) = (0, Vec::new());
