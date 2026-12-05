@@ -12,7 +12,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+/// 15 s: o array de mics da Intel Smart Sound às vezes leva de 6 a 10 s para abrir.
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -253,7 +254,7 @@ impl AudioHandle {
         Self { tx, busy }
     }
 
-    /// Abre com timeout de 5 s. Em timeout a thread NUNCA é morta: novas aberturas são recusadas
+    /// Abre com timeout de 15 s (`OPEN_TIMEOUT`). Em timeout a thread NUNCA é morta: novas aberturas são recusadas
     /// até a anterior terminar (o resultado tardio é descartado e o stream fechado).
     pub fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
         if self.busy.swap(true, Ordering::SeqCst) {
