@@ -12,7 +12,7 @@ huggingface_hub==2.4.0
 anyio==4.16.0
 click==8.5.1
 colorama==0.4.6
-filelock==4.2.10
+filelock==4.3.0
 flatbuffers==25.12.19
 fsspec==2026.9.0
 h11==0.16.0
