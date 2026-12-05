@@ -13,7 +13,7 @@ use std::{
     collections::VecDeque,
     fs,
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
@@ -65,6 +65,31 @@ pub struct EnqueueArgs<'a> {
     pub source: String,
     pub keep_audio: bool,
     pub language: Option<String>,
+}
+
+/// Dados de um job novo sem o áudio (o WAV vem de um arquivo).
+pub struct JobMeta {
+    pub name: String,
+    pub duration_ms: f64,
+    pub source: String,
+    pub keep_audio: bool,
+    pub language: Option<String>,
+}
+
+impl From<EnqueueArgs<'_>> for JobMeta {
+    fn from(args: EnqueueArgs<'_>) -> Self {
+        JobMeta { name: args.name, duration_ms: args.duration_ms, source: args.source, keep_audio: args.keep_audio, language: args.language }
+    }
+}
+
+/// Move o arquivo; se origem e destino estiverem em volumes diferentes, copia e apaga a origem.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to)?;
+    let _ = fs::remove_file(from);
+    Ok(())
 }
 
 /// O que a interface precisa ver do job (o mesmo `_public` do JS).
@@ -166,6 +191,18 @@ impl Jobs {
 
     /// Cria a nota na hora, grava o WAV e põe o job no fim da fila. Devolve o id da nota.
     pub fn enqueue(&self, args: EnqueueArgs<'_>) -> Result<String, String> {
+        let wav = args.wav;
+        let meta = JobMeta::from(args);
+        self.enqueue_with(meta, |path| fs::write(path, wav))
+    }
+
+    /// Como `enqueue`, mas o WAV já está num arquivo (gravação em Rust, importação decodificada):
+    /// ele é movido para a pasta da fila, sem passar os megabytes pela memória.
+    pub fn enqueue_file(&self, meta: JobMeta, wav_file: &Path) -> Result<String, String> {
+        self.enqueue_with(meta, |path| move_file(wav_file, path))
+    }
+
+    fn enqueue_with(&self, args: JobMeta, place: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<String, String> {
         let _enqueue = crate::lock(&self.inner.enqueue_lock);
         let title = if args.name.is_empty() { "Transcrição".to_string() } else { args.name };
         let mut partial = Map::new();
@@ -182,7 +219,7 @@ impl Jobs {
         let dir = if keep_audio { &self.inner.audio_dir } else { &self.inner.tmp_dir };
         fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let wav_path = dir.join(format!("{id}.wav"));
-        fs::write(&wav_path, args.wav).map_err(|error| error.to_string())?;
+        place(&wav_path).map_err(|error| error.to_string())?;
 
         let job = Job {
             id: id.clone(),

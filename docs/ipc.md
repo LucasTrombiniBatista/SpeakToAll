@@ -67,6 +67,29 @@ Só os eventos desta lista são aceitos (allowlist no preload).
 | `plugins:notice` | `{pluginId, name, message}` |
 | `update:status` | `{state: 'unsupported' \| 'idle' \| 'checking' \| 'latest' \| 'available' \| 'downloading' \| 'downloaded' \| 'error', version, percent, error}` |
 
+## Tauri: comandos de áudio (Fase 4)
+
+No Tauri o áudio é capturado e decodificado em Rust (o WebView2 não entrega o som do sistema) e **nenhum áudio passa pela ponte**: o renderer manda comandos e recebe níveis e ids de nota. Os métodos abaixo só existem em `wp-tauri.js`; o Electron continua usando `getUserMedia`, `transcribeFile` e `meetingDone`.
+
+| `window.wp.` | Comando | Retorno |
+|---|---|---|
+| `listMics()` | `mic_list` | `{devices: [{id, name, default}], selected}`. `id` é o do endpoint do Windows (`wasapi:{...}`); se o `micDevice` salvo for um id antigo do Chromium, é migrado pelo nome ou volta para `default` |
+| `micTestStart(device?)` | `mic_test_start` | `{device, fellBack}`; níveis em `audio:level` (`source: 'test'`). `device` ausente usa o `micDevice` salvo |
+| `micTestStop()` | `mic_test_stop` | — |
+| `dictationStart()` | `dictation_start` | `{device, fellBack}`; níveis com `source: 'dictation'` (limite de 10 min) |
+| `dictationStop()` | `dictation_stop` | `{wav, durationMs, micSilent}`: `wav` é o caminho do WAV 16 kHz mono já normalizado e sem o silêncio das pontas (`null` se só havia silêncio ou nada gravando) |
+| `dictationCancel()` | `dictation_cancel` | — |
+| `meetingStart({mic})` | `meeting_start` | `{micDevice, micFellBack, systemDevice}`; níveis com `source: 'meeting'`. Erro "Nenhuma fonte de áudio disponível" sem mic nem saída de áudio |
+| `meetingStop({title})` | `meeting_stop` | id da nota/job, ou `null` se nada foi gravado. A reunião entra na fila com `source: 'meeting'` e o áudio guardado, como o `meeting:done` |
+| `meetingCancel()` | `meeting_cancel` | — |
+| `pickAudioFiles()` | `transcribe_pick_files` | diálogo nativo; `null` se cancelou, senão `[{name, id}` ou `{name, error}]` por arquivo |
+| `importAudioPaths(paths)` | `transcribe_import` | o mesmo, para caminhos já conhecidos (arquivos soltos na janela) |
+| `onFilesDropped({enter, leave, drop})` | evento `tauri://drag-drop` | `drop(paths)`; o Tauri trata o arraste antes do HTML, então o `drop` do DOM não dispara |
+
+Evento extra: `audio:level` com `{source: 'dictation' | 'meeting' | 'test', level}`, o RMS de cada bloco de 128 ms (a mesma escala do `onLevel` do `createRecorder`).
+
+`transcribeFile` e `meetingDone` continuam existindo no Tauri (WAV binário no corpo do `invoke`), mas a interface não os usa mais.
+
 ## Overlay
 
 | Direção | Canal | Conteúdo |

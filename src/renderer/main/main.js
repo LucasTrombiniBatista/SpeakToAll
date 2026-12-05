@@ -401,10 +401,33 @@ async function importFiles(files) {
   }
 }
 const dz = $('#dropzone');
-$('#file-input').addEventListener('change', (e) => { importFiles([...e.target.files]); e.target.value = ''; });
-dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
-dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); importFiles([...e.dataTransfer.files]); });
+if (api.isTauri) {
+  // No Tauri o Rust decodifica o arquivo (mp3, m4a, wav, ogg, flac): o renderer só manda o caminho e
+  // recebe o id da nota. O áudio não passa pela ponte e o WebView2 não precisa decodificar nada.
+  const showImported = (results) => {
+    for (const r of results || []) {
+      if (r.id) { if (!jobEls.has(r.id)) renderJob({ id: r.id, name: r.name, status: 'queued', progress: 0, segments: [] }); }
+      else toast(`${t('js.read-failed', { name: r.name }, 'Não foi possível ler {name}')}: ${r.error}`);
+    }
+  };
+  const importWith = async (run) => {
+    toast(t('js.reading-audio', {}, 'Lendo o áudio…'));
+    try { showImported(await run()); } catch (err) { toast(errMsg(err)); }
+  };
+  // O clique abre o diálogo nativo (o <input type=file> do WebView2 não dá o caminho do arquivo).
+  dz.addEventListener('click', (e) => { e.preventDefault(); importWith(() => api.pickAudioFiles()); });
+  // O arraste é tratado pelo Tauri antes do HTML: chega como evento com os caminhos.
+  api.onFilesDropped({
+    enter: () => dz.classList.add('over'),
+    leave: () => dz.classList.remove('over'),
+    drop: (paths) => { dz.classList.remove('over'); if (paths.length && !$('[data-view="import"]').hidden) importWith(() => api.importAudioPaths(paths)); },
+  });
+} else {
+  $('#file-input').addEventListener('change', (e) => { importFiles([...e.target.files]); e.target.value = ''; });
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); importFiles([...e.dataTransfer.files]); });
+}
 
 /* ---------- reunião ---------- */
 const MEETING_LIMIT_MS = 4 * 3600 * 1000;
@@ -422,7 +445,21 @@ function setMeetingUi(live) {
   $('#meeting-mic').disabled = live;
 }
 
+// Relógio e barras da reunião, iguais nos dois caminhos. `levels` recebe um RMS por bloco de 128 ms.
+function runMeetingClock(levels) {
+  const t0 = performance.now();
+  const tick = () => {
+    const el = performance.now() - t0;
+    $('#meeting-clock').textContent = fmtClock(el).padStart(8, '00:');
+    drawBars($('#meeting-wave'), levels, '#FF3B30');
+    if (el >= MEETING_LIMIT_MS) return stopMeeting();
+    meeting.timer = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
 async function startMeeting() {
+  if (api.isTauri) return startMeetingNative();
   const streams = [];
   try {
     const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
@@ -436,27 +473,44 @@ async function startMeeting() {
 
   const levels = [];
   const rec = await createRecorder(streams, (lv) => levels.push(lv));
-  const t0 = performance.now();
   meeting = { rec, timer: null };
   setMeetingUi(true);
-  const tick = () => {
-    const el = performance.now() - t0;
-    $('#meeting-clock').textContent = fmtClock(el).padStart(8, '00:');
-    drawBars($('#meeting-wave'), levels, '#FF3B30');
-    if (el >= MEETING_LIMIT_MS) return stopMeeting();
-    meeting.timer = requestAnimationFrame(tick);
-  };
-  tick();
+  runMeetingClock(levels);
+}
+
+// Tauri: som do sistema e microfone são capturados pelo Rust (o WebView2 não entrega o áudio do sistema).
+async function startMeetingNative() {
+  const levels = [];
+  const off = api.on('audio:level', ({ source, level }) => { if (source === 'meeting') levels.push(level); });
+  try {
+    const started = await api.meetingStart({ mic: $('#meeting-mic').checked });
+    if (started.micFellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
+  } catch (err) {
+    off();
+    return toast(errMsg(err));
+  }
+  meeting = { native: true, off, timer: null };
+  setMeetingUi(true);
+  runMeetingClock(levels);
 }
 
 async function stopMeeting() {
   if (!meeting) return;
   cancelAnimationFrame(meeting.timer);
-  const { wav, durationMs } = await meeting.rec.stop();
+  const current = meeting;
   meeting = null;
-  setMeetingUi(false);
   const title = $('#meeting-title').value.trim() || `${t('reuniao.reuniao', {}, 'Reunião')} ${new Date().toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}`;
-  const id = await api.meetingDone(wav, { title, durationMs });
+  let id = null;
+  if (current.native) {
+    current.off();
+    setMeetingUi(false);
+    // O Rust fecha o WAV, mixa as trilhas e põe na fila (a reunião vira nota como o `meeting:done`).
+    try { id = await api.meetingStop({ title }); } catch (err) { toast(errMsg(err)); }
+  } else {
+    const { wav, durationMs } = await current.rec.stop();
+    setMeetingUi(false);
+    id = await api.meetingDone(wav, { title, durationMs });
+  }
   if (id) renderJob({ id, name: title, status: 'queued', progress: 0, segments: [] }, $('#meeting-jobs'));
   $('#meeting-clock').textContent = '00:00:00';
 }
@@ -607,12 +661,25 @@ async function saveSetting(key, value) {
 // Preenche todos os seletores de microfone (Configurações e onboarding).
 // Antes da permissão de mic o Chromium não entrega os nomes; por isso roda de novo depois dela.
 async function loadMics() {
+  if (api.isTauri) return loadMicsNative();
   try {
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
     for (const sel of $$('select[data-setting="micDevice"]')) {
       sel.length = 1;
       devs.forEach((d, i) => sel.add(new Option(d.label || t('js.mic-n', { n: i + 1 }, 'Microfone {n}'), d.deviceId)));
       sel.value = settings.micDevice || 'default';
+      if (sel.selectedIndex < 0) sel.value = 'default';
+    }
+  } catch {}
+}
+// Tauri: a lista vem do Rust (ids do endpoint do Windows). Um `micDevice` antigo do Chromium é migrado lá.
+async function loadMicsNative() {
+  try {
+    const { devices, selected } = await api.listMics();
+    for (const sel of $$('select[data-setting="micDevice"]')) {
+      sel.length = 1;
+      devices.forEach((d) => sel.add(new Option(d.name, d.id)));
+      sel.value = selected || 'default';
       if (sel.selectedIndex < 0) sel.value = 'default';
     }
   } catch {}
@@ -963,9 +1030,20 @@ async function runInstall() {
 
 async function startMicTest() {
   const levels = [];
-  const { stream, fellBack } = await openMic(settings.micDevice);
-  if (fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
-  const rec = await createRecorder([stream], (lv) => levels.push(lv));
+  let rec;
+  if (api.isTauri) {
+    // Tauri: o Rust abre o microfone e manda os níveis; o dispositivo é o do seletor (já salvo ou ainda não).
+    const off = api.on('audio:level', ({ source, level }) => { if (source === 'test') levels.push(level); });
+    try {
+      const started = await api.micTestStart($('#ob-mic-select').value || 'default');
+      if (started.fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
+    } catch (err) { off(); throw err; }
+    rec = { stop: () => { off(); api.micTestStop().catch(() => {}); } };
+  } else {
+    const { stream, fellBack } = await openMic(settings.micDevice);
+    if (fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
+    rec = await createRecorder([stream], (lv) => levels.push(lv));
+  }
   const loop = () => { drawBars($('#ob-mic'), levels, getComputedStyle(document.body).getPropertyValue('--sta-cobalt')); obMic.raf = requestAnimationFrame(loop); };
   obMic = { rec, raf: 0 };
   loop();

@@ -34,6 +34,19 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # Memória total para recomendar o modelo.
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security"] }
 
+# Captura de áudio (Fase 4): código do PoC aprovado em `poc/audio`. cpal abre mic e loopback (WASAPI),
+# rubato reamostra, rtrb liga o callback de tempo real à thread consumidora, hound grava o WAV e
+# symphonia decodifica os arquivos importados.
+cpal = "0.17"
+rubato = "0.16"
+rtrb = "0.3"
+hound = "3"
+symphonia = { version = "0.5", features = ["mp3", "isomp4", "aac", "ogg", "vorbis", "flac", "wav", "pcm", "alac", "mkv"] }
+anyhow = "1"
+# Aviso de troca do dispositivo padrão do Windows (IMMNotificationClient).
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_UI_Shell_PropertiesSystem", "Win32_Foundation"] }
+
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 

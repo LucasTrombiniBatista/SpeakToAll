@@ -41,7 +41,7 @@ pub async fn settings_set<R: Runtime>(app: AppHandle<R>, config: State<'_, Mutex
 
 /// Grava o patch, avisa a interface e reage às chaves que mudaram. Usado por `settings_set`
 /// e por quem altera uma configuração por conta própria (ex.: escolher a pasta do Obsidian).
-fn apply_patch<R: Runtime>(app: &AppHandle<R>, config: &Mutex<Config>, patch: Value) -> Result<Value, String> {
+pub(crate) fn apply_patch<R: Runtime>(app: &AppHandle<R>, config: &Mutex<Config>, patch: Value) -> Result<Value, String> {
     // `set` e `get` sob a mesma trava: outra chamada não pode entrar entre a gravação e a
     // leitura, senão a resposta poderia não ser o que acabou de ser salvo.
     let (changed, settings) = {
@@ -247,7 +247,7 @@ pub async fn notes_export<R: Runtime>(
 /* ---------- IA ---------- */
 
 /// Roda trabalho de disco fora da thread principal.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())?
 }
 
@@ -442,7 +442,7 @@ fn upload<'a>(request: &'a tauri::ipc::Request<'_>, name_header: &str) -> Result
 }
 
 /// Idioma da transcrição: vazio (detecção automática) não vira `"language": ""` na nota.
-fn language_of(config: &Mutex<Config>) -> Option<String> {
+pub(crate) fn language_of(config: &Mutex<Config>) -> Option<String> {
     let language = lock(config).text("language").to_string();
     (!language.is_empty()).then_some(language)
 }

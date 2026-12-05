@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-transcribe-pick-files"
+description = "Enables the transcribe_pick_files command without any pre-configured scope."
+commands.allow = ["transcribe_pick_files"]
+
+[[permission]]
+identifier = "deny-transcribe-pick-files"
+description = "Denies the transcribe_pick_files command without any pre-configured scope."
+commands.deny = ["transcribe_pick_files"]

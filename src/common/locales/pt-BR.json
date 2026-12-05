@@ -204,6 +204,7 @@
   "js.job-error": "ERRO",
   "js.open-note": "Abrir nota",
   "js.read-failed": "Não foi possível ler {name}",
+  "js.reading-audio": "Lendo o áudio…",
   "js.stop-transcribe": "Parar e transcrever",
   "js.no-audio-source": "Nenhuma fonte de áudio disponível",
   "js.already-sent": "Já enviada: {path}",
