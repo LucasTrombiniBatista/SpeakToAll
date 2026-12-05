@@ -357,8 +357,8 @@ Protótipos na pasta `poc/` (branch `poc/tauri-fase0`). Cada um foi escrito por 
 | Injeção | `poc/inject` | **Aprovado.** `SendInput` + clipboard Win32 sem PowerShell; restaura todos os formatos (imagem, arquivos), fora do histórico do Win+V, janela alvo verificada. Falta o teste em apps reais |
 | Áudio | `poc/audio` | **Aprovado.** cpal + loopback WASAPI, reunião em duas trilhas com correção de deriva (simulada em 4 h), normalização, troca do dispositivo padrão, decode com symphonia. Falta o teste em hardware (o serviço de áudio da máquina de testes degradou) |
 | Tamanho e RAM | `poc/overlay` | Instalador 1,2 MB, exe 3,3 MB. RAM (Private Bytes, sem o Python): 173 MB na bandeja, 216 MB com a janela aberta, contra 457 MB do Electron 0.1.12 com a interface real |
-| Smart App Control (D8) | — | **Pendente.** Teste manual do exe sem assinatura numa máquina com o recurso ligado |
+| Smart App Control (D8) | — | Assinatura descartada como pré-requisito por decisão do dono do projeto |
 
-Decisões abertas para o dono do projeto:
-- **Opus/webm e HE-AAC na importação:** ffmpeg como sidecar (risco de Smart App Control), libopus, ou aceitar a limitação. Ver `poc/audio/README.md`.
-- **Seguir para a Fase 1:** depende do resultado do D8 e do checklist manual.
+Decisões do dono do projeto (dezembro de 2026):
+- **Assinatura:** não é pré-requisito da migração.
+- **Opus/webm e HE-AAC na importação:** aceitar a limitação por enquanto (sem ffmpeg nem libopus); esses formatos mostram erro claro.
