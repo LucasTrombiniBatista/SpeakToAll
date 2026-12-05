@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-obsidian-open"
+description = "Enables the obsidian_open command without any pre-configured scope."
+commands.allow = ["obsidian_open"]
+
+[[permission]]
+identifier = "deny-obsidian-open"
+description = "Denies the obsidian_open command without any pre-configured scope."
+commands.deny = ["obsidian_open"]

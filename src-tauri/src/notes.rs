@@ -282,6 +282,11 @@ fn read_note(file: &Path) -> Option<Value> {
 }
 
 /// `JSON.stringify(note, null, 2)`.
+///
+/// Limitação conhecida: números de ponto flutuante extremos (muito grandes, muito pequenos ou
+/// com muitos dígitos) saem formatados de outro jeito que no `JSON.stringify` do JS. Os campos
+/// reais (`createdAt` inteiro, `durationMs`, tempos dos segmentos) não chegam lá, então a
+/// diferença é irrelevante na prática.
 fn write_note(dir: &Path, note: &Map<String, Value>) -> Result<(), String> {
     let id = note.get("id").and_then(Value::as_str).ok_or("nota sem id")?;
     if !valid_id(id) {

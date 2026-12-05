@@ -22,6 +22,14 @@ fn main() {
             "notes_export",
             "transcribe_start",
             "meeting_done",
+            "ai_summarize",
+            "ai_chat",
+            "ai_models",
+            "obsidian_pick_vault",
+            "obsidian_status",
+            "obsidian_suggest",
+            "obsidian_write",
+            "obsidian_open",
         ])),
     )
     .expect("falha no tauri-build");

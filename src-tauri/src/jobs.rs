@@ -71,9 +71,9 @@ impl Transcriber for EnginePending {
 }
 
 /// Dados de um job novo. `duration_ms` é `f64` porque o JS manda número de ponto flutuante.
-pub struct EnqueueArgs {
+pub struct EnqueueArgs<'a> {
     pub name: String,
-    pub wav: Vec<u8>,
+    pub wav: &'a [u8],
     pub duration_ms: f64,
     pub source: String,
     pub keep_audio: bool,
@@ -168,6 +168,7 @@ impl Jobs {
             wake: Condvar::new(),
             enqueue_lock: Mutex::new(()),
         });
+        remove_stale_wavs(&inner.tmp_dir);
         let worker = inner.clone();
         std::thread::Builder::new()
             .name("speaktoall-jobs".into())
@@ -177,7 +178,7 @@ impl Jobs {
     }
 
     /// Cria a nota na hora, grava o WAV e põe o job no fim da fila. Devolve o id da nota.
-    pub fn enqueue(&self, args: EnqueueArgs) -> Result<String, String> {
+    pub fn enqueue(&self, args: EnqueueArgs<'_>) -> Result<String, String> {
         let _enqueue = crate::lock(&self.inner.enqueue_lock);
         let title = if args.name.is_empty() { "Transcrição".to_string() } else { args.name };
         let mut partial = Map::new();
@@ -194,7 +195,7 @@ impl Jobs {
         let dir = if keep_audio { &self.inner.audio_dir } else { &self.inner.tmp_dir };
         fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let wav_path = dir.join(format!("{id}.wav"));
-        fs::write(&wav_path, &args.wav).map_err(|error| error.to_string())?;
+        fs::write(&wav_path, args.wav).map_err(|error| error.to_string())?;
 
         let job = Job {
             id: id.clone(),
@@ -223,38 +224,64 @@ impl Jobs {
     }
 
     /// Cancela um job na fila ou em andamento. Devolve `false` se ele já terminou.
+    /// Tudo sob uma trava só: o estado não muda entre achar o job e marcá-lo cancelado.
     pub fn cancel(&self, id: &str) -> bool {
-        let position = {
-            let state = crate::lock(&self.inner.state);
-            state.jobs.iter().position(|job| job.id == id)
-        };
-        let Some(position) = position else {
-            return false;
-        };
-        let cancel = {
+        let (cancel, wav, queued) = {
             let mut state = crate::lock(&self.inner.state);
-            if matches!(state.jobs[position].status, Status::Done | Status::Error) {
+            let Some(index) = state.jobs.iter().position(|job| job.id == id) else {
+                return false;
+            };
+            if matches!(state.jobs[index].status, Status::Done | Status::Error) {
                 return false;
             }
-            state.jobs[position].cancelled = true;
-            match state.jobs[position].status {
-                Status::Queued => {
-                    state.queue.retain(|queued| queued != id);
-                    state.jobs[position].status = Status::Error;
-                    state.jobs[position].error = Some("cancelled".into());
-                    drop(state);
-                    self.cleanup_wav(id);
-                    self.emit(id);
-                    return true;
-                }
-                Status::Running => state.jobs[position].cancel.clone(),
-                Status::Done | Status::Error => None,
+            state.jobs[index].cancelled = true;
+            let queued = state.jobs[index].status == Status::Queued;
+            if queued {
+                state.queue.retain(|item| item != id);
+                state.jobs[index].status = Status::Error;
+                state.jobs[index].error = Some("cancelled".into());
             }
+            let job = &state.jobs[index];
+            (if queued { None } else { job.cancel.clone() }, (!job.keep_audio).then(|| job.wav_path.clone()), queued)
         };
-        if let Some(cancel) = cancel {
+        if queued {
+            if let Some(wav) = wav {
+                let _ = fs::remove_file(wav);
+            }
+            self.emit(id);
+        } else if let Some(cancel) = cancel {
             cancel();
         }
         true
+    }
+
+    /// Encerramento do app: para a thread da fila, cancela o job em andamento e apaga o WAV
+    /// temporário de todo job que não terminou (o áudio guardado das reuniões fica).
+    pub fn shutdown(&self) {
+        let (cancels, wavs) = {
+            let mut state = crate::lock(&self.inner.state);
+            state.shutdown = true;
+            state.queue.clear();
+            let mut cancels = Vec::new();
+            let mut wavs = Vec::new();
+            for job in state.jobs.iter_mut().filter(|job| !matches!(job.status, Status::Done | Status::Error)) {
+                job.cancelled = true;
+                if let Some(cancel) = job.cancel.clone() {
+                    cancels.push(cancel);
+                }
+                if !job.keep_audio {
+                    wavs.push(job.wav_path.clone());
+                }
+            }
+            (cancels, wavs)
+        };
+        self.inner.wake.notify_all();
+        for cancel in cancels {
+            cancel();
+        }
+        for wav in wavs {
+            let _ = fs::remove_file(wav);
+        }
     }
 
     /// Snapshot dos jobs, na ordem em que entraram na fila.
@@ -270,17 +297,6 @@ impl Jobs {
         };
         if let Some(payload) = payload {
             (self.inner.emitter)(payload);
-        }
-    }
-
-    /// Um job já terminou: o WAV temporário pode sair (o de reunião fica).
-    fn cleanup_wav(&self, id: &str) {
-        let wav = {
-            let state = crate::lock(&self.inner.state);
-            state.jobs.iter().find(|job| job.id == id).map(|job| (job.wav_path.clone(), job.keep_audio))
-        };
-        if let Some((wav, false)) = wav {
-            let _ = fs::remove_file(wav);
         }
     }
 }
@@ -454,6 +470,32 @@ impl Inner {
     }
 }
 
+/// Idade a partir da qual um WAV esquecido em `tmp/` é lixo de uma execução que não fechou direito.
+const STALE_WAV_AGE: Duration = Duration::from_secs(6 * 3600);
+
+/// Apaga os `.wav` antigos de `tmp/`. A pasta é compartilhada com o Electron, então só a idade
+/// decide: um arquivo recente pode ser de um job do outro app.
+fn remove_stale_wavs(tmp_dir: &std::path::Path) {
+    let Ok(entries) = fs::read_dir(tmp_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|extension| extension.to_str()).is_none_or(|extension| !extension.eq_ignore_ascii_case("wav")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE_WAV_AGE);
+        if old {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 fn persist_patch_with_text(job: &Job, text: String) -> Value {
     let mut patch = persist_patch(job);
     if let Value::Object(map) = &mut patch {
@@ -551,9 +593,10 @@ mod tests {
     impl Transcriber for FakeTranscriber {
         fn transcribe(&self, request: TranscribeRequest) -> TranscribeHandle {
             let id = request.wav_path.file_stem().unwrap().to_string_lossy().into_owned();
-            self.started.send(id.clone()).unwrap();
             let (sender, mut receiver) = tauri::async_runtime::channel::<Result<TranscribeResult, String>>(1);
             self.senders.lock().unwrap().insert(id.clone(), sender);
+            // Só avisa que começou depois de registrar o canal, senão o teste correria à frente.
+            self.started.send(id.clone()).unwrap();
             (request.on_progress)(25.0);
             let result = async move {
                 match receiver.recv().await {
@@ -602,10 +645,10 @@ mod tests {
         panic!("o job {id} não chegou ao status {status}: {:?}", jobs.list());
     }
 
-    fn args(name: &str) -> EnqueueArgs {
+    fn args(name: &str) -> EnqueueArgs<'static> {
         EnqueueArgs {
             name: name.into(),
-            wav: b"RIFF....WAVE".to_vec(),
+            wav: b"RIFF....WAVE",
             duration_ms: 2000.0,
             source: "import".into(),
             keep_audio: false,
@@ -692,7 +735,7 @@ mod tests {
     fn done_grava_segmentos_texto_e_progresso() {
         let (fake, started) = fake();
         let (_dir, notes, jobs, _events) = setup(fake.clone());
-        let id = jobs.enqueue(EnqueueArgs { name: String::new(), wav: vec![1, 2, 3], keep_audio: true, ..args("") }).unwrap();
+        let id = jobs.enqueue(EnqueueArgs { name: String::new(), wav: &[1, 2, 3], keep_audio: true, ..args("") }).unwrap();
         assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), id);
         fake.complete(
             &id,
@@ -756,5 +799,50 @@ mod tests {
         assert_eq!(jobs.list().len(), 2);
         assert_eq!(jobs.list()[0]["id"], first);
         assert_eq!(jobs.list()[1]["id"], second);
+    }
+
+    #[test]
+    fn shutdown_cancela_o_job_e_apaga_os_wavs_temporarios() {
+        let (fake, started) = fake();
+        let (dir, _notes, jobs, _events) = setup(fake.clone());
+        let running = jobs.enqueue(args("a")).unwrap();
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let queued = jobs.enqueue(args("b")).unwrap();
+        let mut keep = args("reuniao");
+        keep.keep_audio = true;
+        let kept = jobs.enqueue(keep).unwrap();
+        let tmp = dir.path().join("tmp");
+        assert!(tmp.join(format!("{running}.wav")).exists() && tmp.join(format!("{queued}.wav")).exists());
+
+        jobs.shutdown();
+        assert!(fake.was_cancelled(&running));
+        assert!(!tmp.join(format!("{running}.wav")).exists());
+        assert!(!tmp.join(format!("{queued}.wav")).exists());
+        // O áudio guardado de uma reunião não é lixo temporário.
+        assert!(dir.path().join("audio").join(format!("{kept}.wav")).exists());
+        // O job em andamento termina cancelado e a fila não começa mais nada.
+        wait_for(&jobs, &running, "error");
+        assert!(started.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn jobs_novos_apagam_so_wavs_antigos_do_tmp() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().join("tmp");
+        fs::create_dir_all(&tmp).unwrap();
+        let (old, recent, other) = (tmp.join("velho.wav"), tmp.join("novo.wav"), tmp.join("velho.txt"));
+        for file in [&old, &recent, &other] {
+            fs::write(file, b"x").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(7 * 3600);
+        for file in [&old, &other] {
+            fs::File::options().write(true).open(file).unwrap().set_modified(long_ago).unwrap();
+        }
+        let (fake, _started) = fake();
+        let notes = Arc::new(Notes::init(&dir.path().join("notes"), None));
+        let _jobs = Jobs::new(notes, tmp.clone(), dir.path().join("audio"), fake, Arc::new(|_| {}));
+        assert!(!old.exists());
+        assert!(recent.exists());
+        assert!(other.exists());
     }
 }

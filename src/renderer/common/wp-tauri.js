@@ -128,16 +128,18 @@
     meetingDone: (wav, meta = {}) =>
       invoke('meeting_done', wavBody(wav), { headers: uploadHeaders(meta.title, 'x-title', meta.durationMs) }),
 
+    // IA e Obsidian (Fase 2). O chat devolve na hora; a resposta chega pelo evento `ai:chunk`.
+    summarize: (id) => invoke('ai_summarize', { id }),
+    chat: (id, messages) => invoke('ai_chat', { id, messages }),
+    listModels: () => invoke('ai_models'),
+    pickObsidianVault: () => invoke('obsidian_pick_vault'),
+    obsidianStatus: () => invoke('obsidian_status'),
+    obsidianSuggest: (id) => invoke('obsidian_suggest', { id }),
+    obsidianWrite: (id, data) => invoke('obsidian_write', { id, data }),
+    openInObsidian: (rel) => invoke('obsidian_open', { rel }),
+
     installEngine: notImplemented('installEngine'),
     cancelInstall: notImplemented('cancelInstall'),
-    summarize: notImplemented('summarize'),
-    chat: notImplemented('chat'),
-    listModels: notImplemented('listModels'),
-    pickObsidianVault: notImplemented('pickObsidianVault'),
-    obsidianStatus: notImplemented('obsidianStatus'),
-    obsidianSuggest: notImplemented('obsidianSuggest'),
-    obsidianWrite: notImplemented('obsidianWrite'),
-    openInObsidian: notImplemented('openInObsidian'),
     captureHotkey: notImplemented('captureHotkey'),
     cancelHotkeyCapture: notImplemented('cancelHotkeyCapture'),
     previewOverlay: notImplemented('previewOverlay'),

@@ -4,18 +4,23 @@
 // Ficam num módulo próprio, e não no raiz do crate, porque o `#[tauri::command]` exporta os
 // macros auxiliares para o raiz e os reimporta no módulo atual: no raiz, os dois nomes colidem.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
+    ai::{self, Ai},
     config::Config,
     i18n::I18n,
+    integrations::obsidian,
     jobs::{EnqueueArgs, Jobs},
-    lock,
+    js, lock,
     notes::Notes,
     settings, translations, tray, windows,
 };
@@ -30,10 +35,16 @@ pub async fn settings_get(config: State<'_, Mutex<Config>>) -> Result<Value, Str
 /// Emite `settings:changed` com as configurações completas só se alguma chave mudou de fato.
 #[tauri::command]
 pub async fn settings_set<R: Runtime>(app: AppHandle<R>, config: State<'_, Mutex<Config>>, patch: Value) -> Result<Value, String> {
+    apply_patch(&app, &config, patch)
+}
+
+/// Grava o patch, avisa a interface e reage às chaves que mudaram. Usado por `settings_set`
+/// e por quem altera uma configuração por conta própria (ex.: escolher a pasta do Obsidian).
+fn apply_patch<R: Runtime>(app: &AppHandle<R>, config: &Mutex<Config>, patch: Value) -> Result<Value, String> {
     // `set` e `get` sob a mesma trava: outra chamada não pode entrar entre a gravação e a
     // leitura, senão a resposta poderia não ser o que acabou de ser salvo.
     let (changed, settings) = {
-        let mut config = lock(&config);
+        let mut config = lock(config);
         let changed = config.set(patch)?;
         let settings = config.get();
         (changed, settings)
@@ -42,7 +53,7 @@ pub async fn settings_set<R: Runtime>(app: AppHandle<R>, config: State<'_, Mutex
         // Nesta fase só existe a janela principal; o evento sai para todos os ouvintes
         // (inclusive o ouvinte do próprio app usado nos testes).
         let _ = app.emit(SETTINGS_CHANGED_EVENT, &settings);
-        apply_changes(&app, &changed);
+        apply_changes(app, &changed);
     }
     Ok(settings)
 }
@@ -113,24 +124,31 @@ const SETTINGS_CHANGED_EVENT: &str = "settings:changed";
 
 /* ---------- notas ---------- */
 
+// Os comandos de nota são `async` e fazem o disco em `spawn_blocking`: os comandos síncronos
+// rodam na thread principal e travariam a janela enquanto o arquivo é lido ou gravado.
+
 #[tauri::command]
-pub fn notes_list(notes: State<'_, Arc<Notes>>) -> Result<Value, String> {
-    Ok(Value::Array(notes.list()?))
+pub async fn notes_list(notes: State<'_, Arc<Notes>>) -> Result<Value, String> {
+    let notes = notes.inner().clone();
+    Ok(Value::Array(blocking(move || notes.list()).await?))
 }
 
 #[tauri::command]
-pub fn notes_get(notes: State<'_, Arc<Notes>>, id: String) -> Value {
-    notes.get(&id).unwrap_or(Value::Null)
+pub async fn notes_get(notes: State<'_, Arc<Notes>>, id: String) -> Result<Value, String> {
+    let notes = notes.inner().clone();
+    blocking(move || Ok(notes.get(&id).unwrap_or(Value::Null))).await
 }
 
 #[tauri::command]
-pub fn notes_update(notes: State<'_, Arc<Notes>>, id: String, patch: Value) -> Result<Value, String> {
-    Ok(notes.update(&id, patch)?.unwrap_or(Value::Null))
+pub async fn notes_update(notes: State<'_, Arc<Notes>>, id: String, patch: Value) -> Result<Value, String> {
+    let notes = notes.inner().clone();
+    blocking(move || Ok(notes.update(&id, patch)?.unwrap_or(Value::Null))).await
 }
 
 #[tauri::command]
-pub fn notes_delete(notes: State<'_, Arc<Notes>>, id: String) -> bool {
-    notes.delete(&id)
+pub async fn notes_delete(notes: State<'_, Arc<Notes>>, id: String) -> Result<bool, String> {
+    let notes = notes.inner().clone();
+    blocking(move || Ok(notes.delete(&id))).await
 }
 
 /// Exporta no formato pedido depois do diálogo "Salvar como". `true` se o usuário salvou.
@@ -142,20 +160,183 @@ pub async fn notes_export<R: Runtime>(
     id: String,
     format: String,
 ) -> Result<bool, String> {
-    let export = notes.export(&id, &format)?;
+    let export = {
+        let notes = notes.inner().clone();
+        let format = format.clone();
+        blocking(move || notes.export(&id, &format)).await?
+    };
     let extension = format.to_ascii_uppercase();
-    let chosen = app
-        .dialog()
-        .file()
-        .set_file_name(export.filename.clone())
-        .add_filter(extension, &[format.as_str()])
-        .blocking_save_file();
-    let Some(path) = chosen else {
+    // Diálogo com a janela principal como dona (fica à frente dela) e sem prender a thread:
+    // o resultado volta por um canal.
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file().set_file_name(export.filename.clone()).add_filter(extension, &[format.as_str()]);
+    if let Some(window) = app.get_webview_window(windows::LABEL) {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.save_file(move |chosen| {
+        let _ = sender.send(chosen);
+    });
+    let Some(path) = receiver.await.map_err(|error| error.to_string())? else {
         return Ok(false);
     };
     let path = path.into_path().map_err(|error| error.to_string())?;
-    std::fs::write(path, export.content.as_bytes()).map_err(|error| error.to_string())?;
+    blocking(move || std::fs::write(path, export.content.as_bytes()).map_err(|error| error.to_string())).await?;
     Ok(true)
+}
+
+/* ---------- IA ---------- */
+
+/// Roda trabalho de disco fora da thread principal.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())?
+}
+
+const NOTE_NOT_FOUND: &str = "Nota não encontrada";
+
+async fn note_by_id(notes: &Arc<Notes>, id: &str) -> Result<Value, String> {
+    let (notes, id) = (notes.clone(), id.to_string());
+    blocking(move || notes.get(&id).ok_or_else(|| NOTE_NOT_FOUND.to_string())).await
+}
+
+/// Resume a nota com a IA e grava título e resumo nela (`ai:summarize`).
+#[tauri::command]
+pub async fn ai_summarize(config: State<'_, Mutex<Config>>, notes: State<'_, Arc<Notes>>, id: String) -> Result<Value, String> {
+    let note = note_by_id(&notes, &id).await?;
+    let settings = lock(&config).get();
+    let result = ai::summarize(&note, &settings).await?;
+    let (notes, patch) = (notes.inner().clone(), json!({ "title": result["title"], "summary": result["summary"] }));
+    blocking(move || notes.update(&id, patch)).await?;
+    Ok(result)
+}
+
+/// Começa uma conversa sobre a nota (`ai:chat`). Volta na hora; a resposta chega aos poucos
+/// pelo evento `ai:chunk` (`{delta}`, `{error}` e por fim `{done:true}`). Um chat novo
+/// cancela o anterior.
+#[tauri::command]
+pub async fn ai_chat<R: Runtime>(
+    app: AppHandle<R>,
+    config: State<'_, Mutex<Config>>,
+    notes: State<'_, Arc<Notes>>,
+    chats: State<'_, Arc<Ai>>,
+    id: String,
+    messages: Value,
+) -> Result<(), String> {
+    let note = note_by_id(&notes, &id).await?;
+    let settings = lock(&config).get();
+    chats.start_chat(
+        note,
+        messages,
+        settings,
+        Arc::new(move |chunk| {
+            let _ = app.emit(AI_CHUNK_EVENT, chunk);
+        }),
+    );
+    Ok(())
+}
+
+/// Ids dos modelos do endpoint configurado (`ai:models`).
+#[tauri::command]
+pub async fn ai_models(config: State<'_, Mutex<Config>>) -> Result<Vec<String>, String> {
+    let settings = lock(&config).get();
+    ai::list_models(&settings).await
+}
+
+const AI_CHUNK_EVENT: &str = "ai:chunk";
+
+/* ---------- Obsidian ---------- */
+
+fn vault_path(config: &Mutex<Config>) -> PathBuf {
+    PathBuf::from(lock(config).text("obsidianVault"))
+}
+
+/// Escolhe a pasta do vault e grava em `obsidianVault` (`obsidian:pick-vault`).
+/// `null` se o usuário cancelar.
+#[tauri::command]
+pub async fn obsidian_pick_vault<R: Runtime>(app: AppHandle<R>, config: State<'_, Mutex<Config>>) -> Result<Value, String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window(windows::LABEL) {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.pick_folder(move |chosen| {
+        let _ = sender.send(chosen);
+    });
+    let Some(chosen) = receiver.await.map_err(|error| error.to_string())? else {
+        return Ok(Value::Null);
+    };
+    let path = chosen.into_path().map_err(|error| error.to_string())?;
+    let text = path.to_string_lossy().into_owned();
+    apply_patch(&app, &config, json!({ "obsidianVault": text }))?;
+    let is_vault = blocking(move || Ok(obsidian::is_vault(&path))).await?;
+    Ok(json!({ "path": text, "isVault": is_vault }))
+}
+
+/// A pasta existe? Tem `.obsidian/`? (`obsidian:status`)
+#[tauri::command]
+pub async fn obsidian_status(config: State<'_, Mutex<Config>>) -> Result<Value, String> {
+    let vault = vault_path(&config);
+    blocking(move || {
+        let present = !vault.as_os_str().is_empty();
+        Ok(json!({ "exists": present && obsidian::is_folder(&vault), "isVault": present && obsidian::is_vault(&vault) }))
+    })
+    .await
+}
+
+/// Sugestão para a tela de revisão. Com a IA fora do ar devolve os padrões e o erro em
+/// `aiError`, para o usuário preencher à mão (`obsidian:suggest`).
+#[tauri::command]
+pub async fn obsidian_suggest(config: State<'_, Mutex<Config>>, notes: State<'_, Arc<Notes>>, id: String) -> Result<Value, String> {
+    let settings = lock(&config).get();
+    let note = note_by_id(&notes, &id).await?;
+    let vault = vault_path(&config);
+    let scan = blocking(move || obsidian::scan_vault(&vault)).await?;
+    let (folders, tags) = (scan["folders"].clone(), scan["tags"].clone());
+    let presets: Vec<String> = js::text(settings.get("obsidianCategories"))
+        .split(['\n', ','])
+        .map(|item| js::trim(item).to_string())
+        .filter(|item| !item.is_empty())
+        .collect();
+    let default_folder = js::text(settings.get("obsidianFolder"));
+    let fallback = json!({ "title": note["title"], "folder": default_folder, "tags": [], "body": js::text(note.get("text")) });
+    let ctx = json!({
+        "folders": folders, "tags": tags, "presets": presets,
+        "autoDetect": settings.get("obsidianAutoDetect"), "defaultFolder": settings.get("obsidianFolder"),
+    });
+    let (suggestion, ai_error) = match ai::categorize(&note, &ctx, &settings).await {
+        Ok(suggestion) => (suggestion, Value::Null),
+        Err(error) => (fallback, Value::String(error)),
+    };
+    Ok(json!({ "folders": folders, "tags": tags, "presets": presets, "suggestion": suggestion, "aiError": ai_error }))
+}
+
+/// Grava a nota no vault e guarda o caminho em `obsidianPath` (`obsidian:write`).
+#[tauri::command]
+pub async fn obsidian_write(
+    config: State<'_, Mutex<Config>>,
+    notes: State<'_, Arc<Notes>>,
+    id: String,
+    data: Value,
+) -> Result<Value, String> {
+    let vault = vault_path(&config);
+    let note = note_by_id(&notes, &id).await?;
+    let notes = notes.inner().clone();
+    blocking(move || {
+        let rel = obsidian::write_note(&vault, &data, &note)?;
+        notes.update(&id, json!({ "obsidianPath": rel }))?;
+        let uri = obsidian::is_vault(&vault).then(|| obsidian::open_uri(&vault, &rel));
+        Ok(json!({ "path": rel, "uri": uri }))
+    })
+    .await
+}
+
+/// Abre a nota no Obsidian pelo link `obsidian://` (`obsidian:open`).
+#[tauri::command]
+pub async fn obsidian_open<R: Runtime>(app: AppHandle<R>, config: State<'_, Mutex<Config>>, rel: String) -> Result<(), String> {
+    let vault = vault_path(&config);
+    if vault.as_os_str().is_empty() || rel.is_empty() {
+        return Ok(());
+    }
+    app.opener().open_url(obsidian::open_uri(&vault, &rel), None::<&str>).map_err(|error| error.to_string())
 }
 
 /* ---------- transcrição (importação / reunião) ---------- */
@@ -166,39 +347,72 @@ const NAME_HEADER: &str = "x-name";
 const TITLE_HEADER: &str = "x-title";
 const DURATION_HEADER: &str = "x-duration-ms";
 
-fn upload(request: &tauri::ipc::Request<'_>, name_header: &str) -> Result<(String, f64, Vec<u8>), String> {
+/// Menor WAV possível: o cabeçalho PCM canônico tem 44 bytes.
+const WAV_HEADER_LEN: usize = 44;
+/// Teto do WAV: o cabeçalho RIFF guarda o tamanho em 32 bits.
+const WAV_MAX_LEN: usize = 2 * 1024 * 1024 * 1024;
+
+/// Confere o essencial de um WAV antes de gravá-lo em disco.
+fn validate_wav(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > WAV_MAX_LEN {
+        return Err("o áudio passa de 2 GiB, o limite do formato WAV".into());
+    }
+    if bytes.len() < WAV_HEADER_LEN {
+        return Err("o áudio é pequeno demais para ser um WAV".into());
+    }
+    if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("o arquivo de áudio não é um WAV (falta o cabeçalho RIFF/WAVE)".into());
+    }
+    Ok(())
+}
+
+/// Nome, duração e o WAV (emprestado do pedido, sem copiar os megabytes).
+fn upload<'a>(request: &'a tauri::ipc::Request<'_>, name_header: &str) -> Result<(String, f64, &'a [u8]), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("o WAV precisa chegar como corpo binário do invoke".into());
     };
+    validate_wav(bytes)?;
     let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
     let name = percent_decode(header(name_header).unwrap_or(""))?;
-    let duration = header(DURATION_HEADER).and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
-    Ok((name, duration, bytes.clone()))
+    let duration = header(DURATION_HEADER)
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|duration| duration.is_finite() && *duration >= 0.0)
+        .unwrap_or(0.0);
+    Ok((name, duration, bytes))
+}
+
+/// Idioma da transcrição: vazio (detecção automática) não vira `"language": ""` na nota.
+fn language_of(config: &Mutex<Config>) -> Option<String> {
+    let language = lock(config).text("language").to_string();
+    (!language.is_empty()).then_some(language)
 }
 
 #[tauri::command]
-pub fn transcribe_start(
+pub async fn transcribe_start(
     config: State<'_, Mutex<Config>>,
     jobs: State<'_, Arc<Jobs>>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
     let (name, duration_ms, wav) = upload(&request, NAME_HEADER)?;
-    let (keep_audio, language) = {
-        let config = lock(&config);
-        (config.is_truthy("saveAudio"), config.text("language").to_string())
-    };
-    jobs.enqueue(EnqueueArgs { name, wav, duration_ms, source: "import".into(), keep_audio, language: Some(language) })
+    let keep_audio = lock(&config).is_truthy("saveAudio");
+    let language = language_of(&config);
+    // Grava o WAV (pode ter centenas de MB) sem prender a thread do runtime.
+    tokio::task::block_in_place(|| {
+        jobs.enqueue(EnqueueArgs { name, wav, duration_ms, source: "import".into(), keep_audio, language })
+    })
 }
 
 #[tauri::command]
-pub fn meeting_done(
+pub async fn meeting_done(
     config: State<'_, Mutex<Config>>,
     jobs: State<'_, Arc<Jobs>>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
     let (title, duration_ms, wav) = upload(&request, TITLE_HEADER)?;
-    let language = lock(&config).text("language").to_string();
-    jobs.enqueue(EnqueueArgs { name: title, wav, duration_ms, source: "meeting".into(), keep_audio: true, language: Some(language) })
+    let language = language_of(&config);
+    tokio::task::block_in_place(|| {
+        jobs.enqueue(EnqueueArgs { name: title, wav, duration_ms, source: "meeting".into(), keep_audio: true, language })
+    })
 }
 
 /// Decodifica o `encodeURIComponent` do JS (só o que ele gera: `%XX` e UTF-8).

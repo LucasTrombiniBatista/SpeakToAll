@@ -366,6 +366,13 @@ fn notas_crud_pelos_comandos_ipc() {
     assert_eq!(changed.lock().unwrap().len(), 5);
 }
 
+/// WAV mínimo: `RIFF`, tamanho, `WAVE` e bytes de enchimento até o tamanho pedido.
+fn fake_wav(len: usize) -> Vec<u8> {
+    let mut wav = b"RIFF    WAVE".to_vec();
+    wav.extend((0..len - wav.len()).map(|byte| byte as u8));
+    wav
+}
+
 #[test]
 fn transcribe_start_recebe_o_wav_cru_e_cria_a_nota() {
     let fixture = notes_app();
@@ -373,7 +380,7 @@ fn transcribe_start_recebe_o_wav_cru_e_cria_a_nota() {
     let jobs_events = listen(&fixture.app, "jobs:update");
     let notes_events = listen(&fixture.app, "notes:changed");
 
-    let wav: Vec<u8> = (0..256).map(|byte| byte as u8).collect();
+    let wav = fake_wav(256);
     // encodeURIComponent('Reunião 100% + teste'), como o bridge manda. Cobre %C3%A3, %20,
     // %25 e %2B (o `+` não pode virar espaço).
     let response = invoke(
@@ -415,7 +422,7 @@ fn meeting_done_guarda_o_audio_e_o_titulo() {
     let fixture = notes_app();
     let webview = main_webview(&fixture.app);
 
-    let wav = b"RIFF....WAVEfmt ".to_vec();
+    let wav = fake_wav(100);
     let response = invoke(
         &webview,
         "meeting_done",
@@ -447,4 +454,44 @@ fn transcribe_start_rejeita_corpo_que_nao_e_binario() {
     let error = invoke_json(&webview, "transcribe_start", json!({ "name": "x" })).unwrap_err();
     assert!(error.as_str().unwrap().contains("corpo binário"), "erro: {error}");
     assert!(fixture.jobs.list().is_empty());
+}
+
+#[test]
+fn upload_rejeita_wav_invalido_e_nao_cria_nota() {
+    let fixture = notes_app();
+    let webview = main_webview(&fixture.app);
+    let mut not_riff = fake_wav(100);
+    not_riff[0] = b'X';
+    let mut not_wave = fake_wav(100);
+    not_wave[8] = b'X';
+    for (cmd, header, body, expected) in [
+        ("transcribe_start", "x-name", fake_wav(100)[..43].to_vec(), "pequeno demais"),
+        ("transcribe_start", "x-name", Vec::new(), "pequeno demais"),
+        ("transcribe_start", "x-name", not_riff, "não é um WAV"),
+        ("meeting_done", "x-title", not_wave, "não é um WAV"),
+    ] {
+        let error = invoke(&webview, cmd, tauri::ipc::InvokeBody::Raw(body), headers(&[(header, "x")])).unwrap_err();
+        assert!(error.as_str().unwrap().contains(expected), "{cmd}: {error}");
+    }
+    assert!(fixture.jobs.list().is_empty());
+    assert!(fixture.notes.list().unwrap().is_empty());
+}
+
+#[test]
+fn idioma_vazio_e_duracao_invalida_nao_sujam_a_nota() {
+    let fixture = notes_app();
+    let webview = main_webview(&fixture.app);
+    invoke_json(&webview, "settings_set", json!({ "patch": { "language": "" } })).unwrap();
+    for duration in ["NaN", "-5", "inf", "abc"] {
+        let id = invoke(
+            &webview,
+            "meeting_done",
+            tauri::ipc::InvokeBody::Raw(fake_wav(64)),
+            headers(&[("x-title", "t"), ("x-duration-ms", duration)]),
+        )
+        .unwrap();
+        let note = fixture.notes.get(id.as_str().unwrap()).unwrap();
+        assert!(note.get("language").is_none_or(|language| language.is_null()), "language: {note}");
+        assert_eq!(note["durationMs"], 0, "duração {duration}");
+    }
 }
