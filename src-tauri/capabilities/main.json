@@ -17,6 +17,13 @@
     "allow-window-toggle-fullscreen",
     "allow-window-is-fullscreen",
     "allow-window-is-maximized",
+    "allow-notes-list",
+    "allow-notes-get",
+    "allow-notes-update",
+    "allow-notes-delete",
+    "allow-notes-export",
+    "allow-transcribe-start",
+    "allow-meeting-done",
     "clipboard-manager:allow-read-text"
   ]
 }

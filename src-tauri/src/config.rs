@@ -168,7 +168,8 @@ fn is_truthy(value: Option<&Value>) -> bool {
 
 /// O JS só tem números de ponto flutuante: lê `4.0` como 4 e grava `4`.
 /// Normaliza o JSON recebido para o Rust tratar o arquivo do mesmo jeito.
-fn normalize_numbers(value: &mut Value) {
+/// Também é usado pelas notas, que têm o mesmo problema de paridade.
+pub(crate) fn normalize_numbers(value: &mut Value) {
     match value {
         Value::Number(number) => {
             let integral = number.as_f64().filter(|float| float.fract() == 0.0 && float.abs() < 9_223_372_036_854_775_808.0);

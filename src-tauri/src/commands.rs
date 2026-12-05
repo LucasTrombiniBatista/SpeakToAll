@@ -4,13 +4,21 @@
 // Ficam num módulo próprio, e não no raiz do crate, porque o `#[tauri::command]` exporta os
 // macros auxiliares para o raiz e os reimporta no módulo atual: no raiz, os dois nomes colidem.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::{config::Config, i18n::I18n, lock, settings, translations, tray, windows};
+use crate::{
+    config::Config,
+    i18n::I18n,
+    jobs::{EnqueueArgs, Jobs},
+    lock,
+    notes::Notes,
+    settings, translations, tray, windows,
+};
 
 /// Configurações completas (`settings:get`).
 #[tauri::command]
@@ -102,6 +110,116 @@ pub async fn i18n_get(config: State<'_, Mutex<Config>>, i18n: State<'_, Mutex<I1
 
 /// Evento com as configurações completas quando alguma chave muda.
 const SETTINGS_CHANGED_EVENT: &str = "settings:changed";
+
+/* ---------- notas ---------- */
+
+#[tauri::command]
+pub fn notes_list(notes: State<'_, Arc<Notes>>) -> Result<Value, String> {
+    Ok(Value::Array(notes.list()?))
+}
+
+#[tauri::command]
+pub fn notes_get(notes: State<'_, Arc<Notes>>, id: String) -> Value {
+    notes.get(&id).unwrap_or(Value::Null)
+}
+
+#[tauri::command]
+pub fn notes_update(notes: State<'_, Arc<Notes>>, id: String, patch: Value) -> Result<Value, String> {
+    Ok(notes.update(&id, patch)?.unwrap_or(Value::Null))
+}
+
+#[tauri::command]
+pub fn notes_delete(notes: State<'_, Arc<Notes>>, id: String) -> bool {
+    notes.delete(&id)
+}
+
+/// Exporta no formato pedido depois do diálogo "Salvar como". `true` se o usuário salvou.
+/// Igual ao Electron: o nome sugerido já vem com a extensão e o filtro usa o formato em maiúsculas.
+#[tauri::command]
+pub async fn notes_export<R: Runtime>(
+    app: AppHandle<R>,
+    notes: State<'_, Arc<Notes>>,
+    id: String,
+    format: String,
+) -> Result<bool, String> {
+    let export = notes.export(&id, &format)?;
+    let extension = format.to_ascii_uppercase();
+    let chosen = app
+        .dialog()
+        .file()
+        .set_file_name(export.filename.clone())
+        .add_filter(extension, &[format.as_str()])
+        .blocking_save_file();
+    let Some(path) = chosen else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(path, export.content.as_bytes()).map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+/* ---------- transcrição (importação / reunião) ---------- */
+
+/// Nome e duração vêm em cabeçalhos porque o corpo do `invoke` é o WAV cru (megabytes não
+/// podem virar um array JSON de números). O nome é percent-encoded para caber num header ASCII.
+const NAME_HEADER: &str = "x-name";
+const TITLE_HEADER: &str = "x-title";
+const DURATION_HEADER: &str = "x-duration-ms";
+
+fn upload(request: &tauri::ipc::Request<'_>, name_header: &str) -> Result<(String, f64, Vec<u8>), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("o WAV precisa chegar como corpo binário do invoke".into());
+    };
+    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
+    let name = percent_decode(header(name_header).unwrap_or(""))?;
+    let duration = header(DURATION_HEADER).and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+    Ok((name, duration, bytes.clone()))
+}
+
+#[tauri::command]
+pub fn transcribe_start(
+    config: State<'_, Mutex<Config>>,
+    jobs: State<'_, Arc<Jobs>>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let (name, duration_ms, wav) = upload(&request, NAME_HEADER)?;
+    let (keep_audio, language) = {
+        let config = lock(&config);
+        (config.is_truthy("saveAudio"), config.text("language").to_string())
+    };
+    jobs.enqueue(EnqueueArgs { name, wav, duration_ms, source: "import".into(), keep_audio, language: Some(language) })
+}
+
+#[tauri::command]
+pub fn meeting_done(
+    config: State<'_, Mutex<Config>>,
+    jobs: State<'_, Arc<Jobs>>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let (title, duration_ms, wav) = upload(&request, TITLE_HEADER)?;
+    let language = lock(&config).text("language").to_string();
+    jobs.enqueue(EnqueueArgs { name: title, wav, duration_ms, source: "meeting".into(), keep_audio: true, language: Some(language) })
+}
+
+/// Decodifica o `encodeURIComponent` do JS (só o que ele gera: `%XX` e UTF-8).
+fn percent_decode(value: &str) -> Result<String, String> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = bytes.get(index + 1..index + 3).ok_or("cabeçalho percent-encoded incompleto")?;
+            let hex = std::str::from_utf8(hex).map_err(|error| error.to_string())?;
+            let byte = u8::from_str_radix(hex, 16).map_err(|error| error.to_string())?;
+            out.push(byte);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|error| error.to_string())
+}
 
 /// Reage às chaves que mudaram, como o `config.on('changed')` de main.js
 /// (aqui só o que já tem equivalente nesta fase).

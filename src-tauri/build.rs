@@ -15,6 +15,13 @@ fn main() {
             "window_toggle_fullscreen",
             "window_is_fullscreen",
             "window_is_maximized",
+            "notes_list",
+            "notes_get",
+            "notes_update",
+            "notes_delete",
+            "notes_export",
+            "transcribe_start",
+            "meeting_done",
         ])),
     )
     .expect("falha no tauri-build");

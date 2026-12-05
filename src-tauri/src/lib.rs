@@ -4,19 +4,24 @@
 pub mod commands;
 pub mod config;
 pub mod i18n;
+pub mod jobs;
+pub mod notes;
 pub mod paths;
 pub mod tray;
 pub mod windows;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
-pub use commands::{i18n_get, settings_get, settings_set};
+pub use commands::{
+    i18n_get, meeting_done, notes_delete, notes_export, notes_get, notes_list, notes_update, settings_get, settings_set,
+    transcribe_start,
+};
 
-use crate::{config::Config, i18n::I18n};
+use crate::{config::Config, i18n::I18n, jobs::Jobs, notes::Notes};
 
 /// Aberto pelo login do Windows: começa só na bandeja.
 const HIDDEN_ARG: &str = "--hidden";
@@ -37,6 +42,8 @@ pub fn run() {
         // Colar pelo menu do botão direito: o WebView2 bloqueia `execCommand('paste')` e a API
         // `navigator.clipboard` pede permissão ao usuário. O plugin lê o texto pelo Rust.
         .plugin(tauri_plugin_clipboard_manager::init())
+        // Diálogo nativo de "Salvar como" da exportação de notas (chamado do Rust, não do JS).
+        .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(config))
         .invoke_handler(tauri::generate_handler![
             commands::settings_get,
@@ -48,13 +55,46 @@ pub fn run() {
             commands::window_close,
             commands::window_toggle_fullscreen,
             commands::window_is_fullscreen,
-            commands::window_is_maximized
+            commands::window_is_maximized,
+            commands::notes_list,
+            commands::notes_get,
+            commands::notes_update,
+            commands::notes_delete,
+            commands::notes_export,
+            commands::transcribe_start,
+            commands::meeting_done
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
             let mut i18n = I18n::new(paths::locales_dir(app.path()));
             i18n.load(&language);
             app.manage(Mutex::new(i18n));
+
+            // Notas e fila de transcrição usam as pastas do Electron dentro da pasta de dados:
+            // `notes/`, `audio/` e `tmp/` (D6). As notas são as mesmas dos dois apps.
+            let notes = Arc::new(
+                Notes::init(&data_dir.join("notes"), Some(&data_dir.join("audio"))).with_listener({
+                    let handle = app.handle().clone();
+                    Arc::new(move |_kind, _id| {
+                        let _ = handle.emit("notes:changed", ());
+                    })
+                }),
+            );
+            let jobs = Arc::new(Jobs::new(
+                notes.clone(),
+                data_dir.join("tmp"),
+                data_dir.join("audio"),
+                // O motor só chega na Fase 3; até lá a transcrição falha com uma mensagem clara.
+                Arc::new(jobs::EnginePending),
+                {
+                    let handle = app.handle().clone();
+                    Arc::new(move |payload| {
+                        let _ = handle.emit("jobs:update", payload);
+                    })
+                },
+            ));
+            app.manage(notes);
+            app.manage(jobs);
 
             tray::create(app.handle())?;
             // Mantém o registro do Windows igual ao `startWithWindows` salvo (só no app empacotado).
