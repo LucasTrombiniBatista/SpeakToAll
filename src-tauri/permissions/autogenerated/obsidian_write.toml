@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-obsidian-write"
+description = "Enables the obsidian_write command without any pre-configured scope."
+commands.allow = ["obsidian_write"]
+
+[[permission]]
+identifier = "deny-obsidian-write"
+description = "Denies the obsidian_write command without any pre-configured scope."
+commands.deny = ["obsidian_write"]

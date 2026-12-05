@@ -17,6 +17,21 @@
     "allow-window-toggle-fullscreen",
     "allow-window-is-fullscreen",
     "allow-window-is-maximized",
+    "allow-notes-list",
+    "allow-notes-get",
+    "allow-notes-update",
+    "allow-notes-delete",
+    "allow-notes-export",
+    "allow-transcribe-start",
+    "allow-meeting-done",
+    "allow-ai-summarize",
+    "allow-ai-chat",
+    "allow-ai-models",
+    "allow-obsidian-pick-vault",
+    "allow-obsidian-status",
+    "allow-obsidian-suggest",
+    "allow-obsidian-write",
+    "allow-obsidian-open",
     "clipboard-manager:allow-read-text"
   ]
 }

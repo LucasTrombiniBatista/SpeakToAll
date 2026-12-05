@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-obsidian-suggest"
+description = "Enables the obsidian_suggest command without any pre-configured scope."
+commands.allow = ["obsidian_suggest"]
+
+[[permission]]
+identifier = "deny-obsidian-suggest"
+description = "Denies the obsidian_suggest command without any pre-configured scope."
+commands.deny = ["obsidian_suggest"]

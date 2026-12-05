@@ -24,6 +24,21 @@
     return invoke('settings_get');
   }
 
+  // O WAV chega do renderer como ArrayBuffer. O invoke do Tauri 2 manda ArrayBuffer/typed array
+  // como corpo cru (application/octet-stream); os outros argumentos vão em cabeçalhos ASCII.
+  function wavBody(wav) {
+    if (wav instanceof ArrayBuffer) return wav;
+    if (ArrayBuffer.isView(wav)) return wav;
+    return new Uint8Array(wav || 0);
+  }
+
+  function uploadHeaders(name, nameHeader, durationMs) {
+    return {
+      [nameHeader]: encodeURIComponent(String(name || '')),
+      'x-duration-ms': String(Number(durationMs) || 0),
+    };
+  }
+
   // Insere no campo focado como um usuário digitando: `execCommand` quando funciona e, se não,
   // `setRangeText` + evento `input` (o handler da interface escuta `input`, não `paste`).
   function insertText(text) {
@@ -93,7 +108,6 @@
     },
 
     // Stubs desta fase: devolvem o formato certo para as telas abrirem sem erro.
-    listNotes: async () => [],
     engineStatus: async () => {
       const settings = await settingsSnapshot();
       return { installed: false, ready: false, model: settings.model };
@@ -103,22 +117,29 @@
     checkPluginUpdates: async () => [],
     detectHardware: async () => ({ cpu: '', ramGb: 0, gpu: null, recommendedModel: 'small' }),
 
+    // Notas e transcrição (Fase 2).
+    listNotes: () => invoke('notes_list'),
+    getNote: (id) => invoke('notes_get', { id }),
+    updateNote: (id, patch) => invoke('notes_update', { id, patch }),
+    deleteNote: (id) => invoke('notes_delete', { id }),
+    exportNote: (id, fmt) => invoke('notes_export', { id, format: fmt }),
+    transcribeFile: (name, wav, durationMs = 0) =>
+      invoke('transcribe_start', wavBody(wav), { headers: uploadHeaders(name, 'x-name', durationMs) }),
+    meetingDone: (wav, meta = {}) =>
+      invoke('meeting_done', wavBody(wav), { headers: uploadHeaders(meta.title, 'x-title', meta.durationMs) }),
+
+    // IA e Obsidian (Fase 2). O chat devolve na hora; a resposta chega pelo evento `ai:chunk`.
+    summarize: (id) => invoke('ai_summarize', { id }),
+    chat: (id, messages) => invoke('ai_chat', { id, messages }),
+    listModels: () => invoke('ai_models'),
+    pickObsidianVault: () => invoke('obsidian_pick_vault'),
+    obsidianStatus: () => invoke('obsidian_status'),
+    obsidianSuggest: (id) => invoke('obsidian_suggest', { id }),
+    obsidianWrite: (id, data) => invoke('obsidian_write', { id, data }),
+    openInObsidian: (rel) => invoke('obsidian_open', { rel }),
+
     installEngine: notImplemented('installEngine'),
     cancelInstall: notImplemented('cancelInstall'),
-    getNote: notImplemented('getNote'),
-    updateNote: notImplemented('updateNote'),
-    deleteNote: notImplemented('deleteNote'),
-    exportNote: notImplemented('exportNote'),
-    transcribeFile: notImplemented('transcribeFile'),
-    meetingDone: notImplemented('meetingDone'),
-    summarize: notImplemented('summarize'),
-    chat: notImplemented('chat'),
-    listModels: notImplemented('listModels'),
-    pickObsidianVault: notImplemented('pickObsidianVault'),
-    obsidianStatus: notImplemented('obsidianStatus'),
-    obsidianSuggest: notImplemented('obsidianSuggest'),
-    obsidianWrite: notImplemented('obsidianWrite'),
-    openInObsidian: notImplemented('openInObsidian'),
     captureHotkey: notImplemented('captureHotkey'),
     cancelHotkeyCapture: notImplemented('cancelHotkeyCapture'),
     previewOverlay: notImplemented('previewOverlay'),
