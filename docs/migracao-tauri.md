@@ -256,12 +256,14 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** abrir, editar, excluir, exportar, resumir, conversar e enviar ao Obsidian funcionam com notas reais da versão Electron.
 
 ### Fase 3: Motor
-- [ ] `engine/download.rs`: runtime `fw-runtime-v1` e modelos do Hugging Face, com progresso (inclusive sem `content-length`), cancelamento e uma instalação por vez
-- [ ] `engine/server.rs`: porta livre, `server.py` com threads/beam, espera de até 120 s, `transcribe` (`/inference`), `transcribe_file` (`--file` com stdout em streaming)
-- [ ] `engine/hardware.rs`: CPU, núcleos físicos (`threadsFor`), RAM, GPU, modelo recomendado
-- [ ] `text.rs`: `cleanTranscript`, `joinSegments`, `postProcess` (OpenCC)
-- [ ] Reiniciar o motor quando mudarem `model`, `language`, `initialPrompt`, `threads` ou `transcriptionQuality`
-- [ ] Portar `engine.test.js` e cobrir `cleanTranscript`/`postProcess` (item de testes do roadmap)
+- [x] `engine/download.rs`: runtime `fw-runtime-v1` e modelos do Hugging Face, com progresso (inclusive sem `content-length`), cancelamento, uma instalação por vez e extração atômica (`bin/fw.tmp` → `bin/fw`)
+- [x] `engine/server.rs`: porta livre, `server.py` com threads/beam, espera de até 120 s, `transcribe` (`/inference`, timeout de 120 s), `transcribe_file` (`--file` com stdout em streaming); os `python.exe` ficam num Job Object e morrem junto com o app, mesmo se ele for encerrado à força
+- [x] `engine/hardware.rs`: CPU, núcleos físicos (`threadsFor`), RAM, GPU, modelo recomendado
+- [x] `text.rs`: `cleanTranscript`, `joinSegments`, `postProcess` (OpenCC via `ferrous-opencc`: 121 de 124 conversões de referência iguais ao `opencc-js`; as 3 diferenças são de dicionário, como 硬盤/硬碟, e ficam fixadas no teste)
+- [x] Reiniciar o motor quando mudarem `model`, `language`, `initialPrompt`, `threads` ou `transcriptionQuality` (com espera de 500 ms entre mudanças seguidas)
+- [x] Portar `engine.test.js` e cobrir `cleanTranscript`/`postProcess` (item de testes do roadmap)
+- Diferença intencional: na importação, o Tauri aplica o `postProcess` também aos segmentos finais (o Electron salva a nota em chinês sem a conversão)
+- Se o `server.py` passar a depender de algo novo do faster-whisper, suba o `RUNTIME_VERSION`: o Tauri usa o `server.py` empacotado com o app
 - **Pronto quando:** o onboarding instala o motor do zero e a importação de um arquivo de 10 min gera nota com segmentos.
 
 ### Fase 4: Áudio
