@@ -11,14 +11,15 @@ Trocar a casca Electron (Node + Chromium embutido) por **Tauri 2**: backend em R
 
 | | Electron hoje | Tauri (estimativa) |
 |---|---|---|
-| Instalador | ~90 MB (Chromium + Node) | ~5–10 MB |
+| Instalador | ~90 MB (Chromium + Node) | ~1,2 MB medido no PoC |
 | App instalado | ~250 MB | ~15–25 MB |
-| RAM da casca (sem o motor) | ~150–250 MB (vários processos Chromium) | ~40–80 MB (WebView2 compartilhado) |
+| RAM da casca (sem o motor) | ~457 MB medidos na 0.1.12 | ~170–190 MB na bandeja, ~220–280 MB com a janela aberta (+~40 MB com a webview de plugins) |
 | Injeção de texto | PowerShell persistente + `injector.ps1` | `SendInput` direto em Rust, sem processo extra |
 | Hook de teclado | `uiohook-napi` (módulo nativo, rebuild a cada Electron) | Win32 `WH_KEYBOARD_LL` direto |
 
 ### O que **não** muda
 
+- **O WebView2 não compartilha RAM com o Edge.** Ele divide só o disco; cada app sobe os próprios processos. O ganho de RAM da casca fica em 40–60%, não de 4–5 vezes.
 - **A RAM do modelo continua igual.** O faster-whisper (Python + CTranslate2) com o modelo `small` carregado usa algumas centenas de MB, e é ele que domina o consumo de memória durante o uso. A migração deixa a *casca* leve. O motor continua sendo o que é.
 - Formato das notas, `settings.json`, pastas em `%APPDATA%\speaktoall\`, integração com o Obsidian, catálogo de plugins.
 - HTML/CSS da interface (design system, `tokens.css`, telas). A interface continua em HTML/CSS/JS puro.
@@ -347,4 +348,17 @@ Sugestão de ordem para paralelizar: Fase 2 e Fase 3 podem andar juntas depois d
 
 ## 10. Resultados da Fase 0
 
-_A preencher._
+Protótipos na pasta `poc/` (branch `poc/tauri-fase0`). Cada um foi escrito por um agente Sonnet e revisado por um agente Opus até a aprovação; o README de cada pasta traz as saídas reais, o checklist manual e as pendências para o porte.
+
+| Item | Protótipo | Resultado |
+|---|---|---|
+| Overlay sem foco (D4) | `poc/overlay` | **Aprovado com ressalvas.** `focusable(false)` + `WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW` aplicados por último e protegidos por subclasse; teste com caso positivo e controle negativo. Falta o checklist manual entre processos e dois monitores com DPI diferente |
+| Hook de teclado | `poc/hotkeys` | **Aprovado.** Paridade com `hotkeys.js` (50 testes), mapeamento para os códigos do uiohook, AltGr, vigia que reinstala o hook, resume/unlock. Falta o teste com teclado físico |
+| Injeção | `poc/inject` | **Aprovado.** `SendInput` + clipboard Win32 sem PowerShell; restaura todos os formatos (imagem, arquivos), fora do histórico do Win+V, janela alvo verificada. Falta o teste em apps reais |
+| Áudio | `poc/audio` | **Aprovado.** cpal + loopback WASAPI, reunião em duas trilhas com correção de deriva (simulada em 4 h), normalização, troca do dispositivo padrão, decode com symphonia. Falta o teste em hardware (o serviço de áudio da máquina de testes degradou) |
+| Tamanho e RAM | `poc/overlay` | Instalador 1,2 MB, exe 3,3 MB. RAM (Private Bytes, sem o Python): 173 MB na bandeja, 216 MB com a janela aberta, contra 457 MB do Electron 0.1.12 com a interface real |
+| Smart App Control (D8) | — | **Pendente.** Teste manual do exe sem assinatura numa máquina com o recurso ligado |
+
+Decisões abertas para o dono do projeto:
+- **Opus/webm e HE-AAC na importação:** ffmpeg como sidecar (risco de Smart App Control), libopus, ou aceitar a limitação. Ver `poc/audio/README.md`.
+- **Seguir para a Fase 1:** depende do resultado do D8 e do checklist manual.
