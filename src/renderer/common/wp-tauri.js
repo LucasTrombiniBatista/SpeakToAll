@@ -24,6 +24,33 @@
     return invoke('settings_get');
   }
 
+  // Insere no campo focado como um usuário digitando: `execCommand` quando funciona e, se não,
+  // `setRangeText` + evento `input` (o handler da interface escuta `input`, não `paste`).
+  function insertText(text) {
+    if (document.execCommand('insertText', false, text)) return;
+    const el = document.activeElement;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && typeof el.setRangeText === 'function') {
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? start;
+      el.setRangeText(text, start, end, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (el && el.isContentEditable) {
+      const selection = getSelection();
+      if (!selection || !selection.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      range.deleteContents();
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
   window.wp = {
     isMock: false,
     isTauri: true,
@@ -39,10 +66,10 @@
     },
 
     // O WebView2 não expõe o webContents do Electron; os comandos de edição do navegador
-    // (`document.execCommand`) cobrem o menu do botão direito. Colar pode ser bloqueado pelo
-    // WebView2 sem permissão de área de transferência; nesse caso tentamos ler o clipboard pela
-    // API do navegador e inserir no campo focado. Se as duas vias falharem, o menu não cola
-    // (limitação conhecida da Fase 1).
+    // (`document.execCommand`) cobrem o menu do botão direito. Colar é a exceção: testado no
+    // WebView2, `execCommand('paste')` devolve false e `navigator.clipboard.readText()` abre um
+    // pedido de permissão do Edge. Por isso o texto vem do `tauri-plugin-clipboard-manager`
+    // (permissão `clipboard-manager:allow-read-text`) e é inserido no campo focado.
     editCommand: async (cmd) => {
       if (!EDIT_COMMANDS.includes(cmd)) return;
       if (cmd !== 'paste') {
@@ -50,12 +77,19 @@
         return;
       }
       if (document.execCommand('paste')) return;
+      let text;
       try {
-        const text = await navigator.clipboard.readText();
-        if (text) document.execCommand('insertText', false, text);
-      } catch (error) {
-        console.warn('[wp-tauri] não foi possível colar: o WebView2 não liberou a área de transferência.', error);
+        text = await invoke('plugin:clipboard-manager|read_text');
+      } catch (pluginError) {
+        // Último recurso: a API do navegador (pode pedir permissão ou falhar de vez).
+        try {
+          text = await navigator.clipboard.readText();
+        } catch (error) {
+          console.warn('[wp-tauri] não foi possível colar: o WebView2 não liberou a área de transferência.', pluginError, error);
+          return;
+        }
       }
+      if (text) insertText(text);
     },
 
     // Stubs desta fase: devolvem o formato certo para as telas abrirem sem erro.

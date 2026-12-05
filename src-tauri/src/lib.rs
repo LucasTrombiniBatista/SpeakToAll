@@ -34,6 +34,9 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN_ARG]).build())
         // Links externos (`open-external`) passam pelo navegador padrão do sistema.
         .plugin(tauri_plugin_opener::init())
+        // Colar pelo menu do botão direito: o WebView2 bloqueia `execCommand('paste')` e a API
+        // `navigator.clipboard` pede permissão ao usuário. O plugin lê o texto pelo Rust.
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(Mutex::new(config))
         .invoke_handler(tauri::generate_handler![
             commands::settings_get,

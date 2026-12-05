@@ -22,6 +22,7 @@ dirs = "7"
 tempfile = "3"
 tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

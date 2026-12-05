@@ -107,18 +107,60 @@ function applyTheme() {
 function setupTauriWindow() {
   document.documentElement.classList.add('tauri');
   const bar = $('.titlebar');
+  const warn = (action) => (error) => console.warn(`[wp-tauri] ${action} falhou`, error);
+
   const syncMaximized = async () => {
-    try { bar.classList.toggle('maximized', await api.windowIsMaximized()); } catch {}
+    try {
+      const maximized = await api.windowIsMaximized();
+      bar.classList.toggle('maximized', maximized);
+      // O mesmo botão vira "Restaurar" quando a janela está maximizada. Atualiza as chaves
+      // de i18n junto, para o próximo applyI18n (troca de idioma) já sair com o texto certo.
+      const key = maximized ? 'attr.restaurar' : 'attr.maximizar';
+      const label = t(key, {}, maximized ? 'Restaurar' : 'Maximizar');
+      const button = $('#tb-max');
+      button.dataset.i18nAria = key;
+      button.dataset.i18nTitle = key;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+    } catch (error) { console.warn('[wp-tauri] estado de maximizado falhou', error); }
   };
-  $('#tb-min').addEventListener('click', () => api.windowMinimize());
-  $('#tb-max').addEventListener('click', () => api.windowToggleMaximize().then(syncMaximized));
-  $('#tb-close').addEventListener('click', () => api.windowClose());
+
+  // Diferença intencional em relação ao Electron: lá o F11 alterna a tela cheia sem mudar a
+  // preferência salva e o Esc não sai da tela cheia. Aqui o Esc também sai e, ao deixar a tela
+  // cheia com `windowMode` salvo em `fullscreen`, gravamos `windowed` para a janela não abrir
+  // em tela cheia na próxima vez.
+  // O estado é lido pelo evento, não pelo retorno do comando: o Rust só emite
+  // `window:fullscreen` depois que a janela realmente mudou de estado.
+  api.on('window:fullscreen', (on) => {
+    if (on || settings.windowMode !== 'fullscreen') return;
+    saveSetting('windowMode', 'windowed').catch(warn('salvar modo de janela'));
+  });
+  const toggleFullscreen = () => api.windowToggleFullscreen().catch(warn('alternar tela cheia'));
+
+  // F11 alterna e Esc sai quando está em tela cheia. Durante a captura de atalho as teclas
+  // pertencem ao `swallowKey`/hook: ignorar aqui evita que F11 ou Esc mexam na janela no meio
+  // da captura.
+  addEventListener('keydown', (e) => {
+    if (capturingHotkey) return;
+    if (e.key === 'F11') {
+      if (e.repeat) return;
+      e.preventDefault();
+      toggleFullscreen();
+    } else if (e.key === 'Escape' && document.body.classList.contains('fullscreen')) {
+      e.preventDefault();
+      toggleFullscreen();
+    }
+  }, true);
+
+  $('#tb-min').addEventListener('click', () => api.windowMinimize().catch(warn('minimizar')));
+  $('#tb-max').addEventListener('click', () => api.windowToggleMaximize().then(syncMaximized).catch(warn('maximizar')));
+  $('#tb-close').addEventListener('click', () => api.windowClose().catch(warn('fechar')));
   // Maximizar/restaurar não tem evento próprio no Tauri: o resize cobre o botão, o duplo
   // clique na faixa arrastável e o arrastar para as bordas da tela.
   addEventListener('resize', syncMaximized);
   syncMaximized();
   // Tela cheia inicial não gera evento (a interface ainda não tinha carregado).
-  api.windowIsFullscreen().then((on) => document.body.classList.toggle('fullscreen', !!on)).catch(() => {});
+  api.windowIsFullscreen().then((on) => document.body.classList.toggle('fullscreen', !!on)).catch(warn('estado de tela cheia'));
 }
 
 function renderEngine(st) {
@@ -1008,9 +1050,10 @@ window.addEventListener('resize', closeCtxMenu);
 
 /* ---------- inicialização ---------- */
 (async function init() {
-  if (api.isTauri) setupTauriWindow();
   [settings, dict] = await Promise.all([api.getSettings(), api.i18n()]);
   applyI18n();
+  // Depois de carregar `settings`: o Esc precisa saber o `windowMode` salvo.
+  if (api.isTauri) setupTauriWindow();
   applyTheme();
   renderHotkey();
   bindSettings();
