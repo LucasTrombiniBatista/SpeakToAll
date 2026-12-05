@@ -277,6 +277,7 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - Código do PoC (`poc/audio`) trazido para `src-tauri/src/audio/` com os testes; o `dsp.rs` do PoC foi dividido em `dsp.rs`, `trim.rs` e `wav.rs`. A captura é injetável (`capture::Backend`): os testes usam `Synthetic` e nunca abrem um dispositivo real
 - Limitação aceita: importar opus/webm com Opus e HE-AAC mostra um erro claro (converter o arquivo antes); ver "Cobertura de decodificação" em `poc/audio/README.md`
 - Diferenças intencionais: o mic cru não tem o AEC/NS/AGC do Chromium (a normalização antes do Whisper compensa o ganho); a trilha estéreo bruta da reunião é apagada depois da mixagem (o áudio guardado é o mono normalizado); a importação não normaliza o volume, como o `fileToWav`
+- Pendente: validar no hardware a reunião com som do sistema + mic, o teste de mic e o ditado (na máquina de desenvolvimento o serviço de áudio do Windows travou; a importação de mp3/m4a e a lista de mics foram conferidas no app)
 - **Pronto quando:** dá para gravar uma reunião de 30 min com som do sistema + mic e a nota sai completa.
 
 ### Fase 5: Ditado (o coração do app)
