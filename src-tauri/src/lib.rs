@@ -16,6 +16,7 @@ mod js;
 pub mod notes;
 pub mod overlay;
 pub mod paths;
+pub mod plugins;
 pub mod text;
 pub mod tray;
 pub mod windows;
@@ -113,7 +114,30 @@ pub fn run() {
             dictation::commands::hotkey_capture,
             dictation::commands::hotkey_cancel_capture,
             dictation::commands::overlay_preview,
-            dictation::commands::overlay_hide
+            dictation::commands::overlay_hide,
+            plugins::commands::plugins_list,
+            plugins::commands::plugins_enable,
+            plugins::commands::plugins_disable,
+            plugins::commands::plugins_reload,
+            plugins::commands::plugins_run_command,
+            plugins::commands::plugins_open_folder,
+            plugins::commands::store_catalog,
+            plugins::commands::store_install,
+            plugins::commands::store_uninstall,
+            plugins::commands::store_updates,
+            plugins::commands::store_update,
+            plugins::commands::plugin_host_ready,
+            plugins::commands::plugin_host_reply,
+            plugins::commands::plugin_host_state,
+            plugins::commands::plugin_host_fail,
+            plugins::commands::plugin_notify,
+            plugins::commands::plugin_settings_get,
+            plugins::commands::plugin_data_load,
+            plugins::commands::plugin_data_save,
+            plugins::commands::plugin_notes_list,
+            plugins::commands::plugin_notes_get,
+            plugins::commands::plugin_notes_create,
+            plugins::commands::plugin_notes_update
         ])
         .setup(move |app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
@@ -126,8 +150,12 @@ pub fn run() {
             let notes = Arc::new(
                 Notes::init(&data_dir.join("notes"), Some(&data_dir.join("audio"))).with_listener({
                     let handle = app.handle().clone();
-                    Arc::new(move |_kind, _id| {
+                    Arc::new(move |kind, id| {
                         let _ = handle.emit("notes:changed", ());
+                        // Os plugins assinam `note:created` (a nota completa).
+                        if kind == "create" {
+                            notify_plugins_of_note(&handle, id);
+                        }
                     })
                 }),
             );
@@ -160,6 +188,15 @@ pub fn run() {
                     let handle = app.handle().clone();
                     Arc::new(move |payload| {
                         let _ = handle.emit("jobs:update", payload);
+                    })
+                },
+                // Os plugins veem o texto final de importações e reuniões, como no Electron. A fila roda
+                // numa thread própria, então esperar o gerenciador aqui não prende o runtime.
+                {
+                    let handle = app.handle().clone();
+                    Arc::new(move |text, context| match handle.try_state::<Arc<plugins::host::PluginHost>>() {
+                        Some(plugins) => tauri::async_runtime::block_on(plugins.process_text(text, context)),
+                        None => text,
                     })
                 },
             ));
@@ -198,6 +235,8 @@ pub fn run() {
                 eprintln!("[atalho] não foi possível instalar o atalho global: {error}");
             }
 
+            // Plugins (Fase 6): lê a pasta agora; a janela oculta só nasce se houver plugin ativo.
+            plugins::app::init(app.handle(), &data_dir);
             tray::create(app.handle())?;
             // Mantém o registro do Windows igual ao `startWithWindows` salvo (só no app empacotado).
             sync_autostart(app.handle());
@@ -208,6 +247,9 @@ pub fn run() {
             if !start_hidden {
                 windows::show_main(app.handle());
             }
+            plugins::app::start(app.handle());
+            #[cfg(debug_assertions)]
+            plugins::app::selftest(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -252,6 +294,17 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// Avisa os plugins de uma nota nova, sem travar quem a criou (a nota é lida do disco).
+fn notify_plugins_of_note<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let (Some(host), Some(notes)) = (app.try_state::<Arc<plugins::host::PluginHost>>(), app.try_state::<Arc<Notes>>()) else { return };
+    let (host, notes, id) = (host.inner().clone(), notes.inner().clone(), id.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(note) = notes.get(&id) {
+            host.dispatch("note:created", note);
+        }
+    });
 }
 
 /// Sincroniza o início automático com o Windows. Só no app empacotado: em `cargo run` (debug)

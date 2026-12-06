@@ -240,6 +240,7 @@ fn notes_app() -> NotesApp {
                 let _ = handle.emit("jobs:update", payload);
             })
         },
+        Arc::new(|text, _| text),
     ));
     app.manage(notes.clone());
     app.manage(jobs.clone());

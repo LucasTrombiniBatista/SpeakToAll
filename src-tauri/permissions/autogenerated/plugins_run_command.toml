@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugins-run-command"
+description = "Enables the plugins_run_command command without any pre-configured scope."
+commands.allow = ["plugins_run_command"]
+
+[[permission]]
+identifier = "deny-plugins-run-command"
+description = "Denies the plugins_run_command command without any pre-configured scope."
+commands.deny = ["plugins_run_command"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugins-open-folder"
+description = "Enables the plugins_open_folder command without any pre-configured scope."
+commands.allow = ["plugins_open_folder"]
+
+[[permission]]
+identifier = "deny-plugins-open-folder"
+description = "Denies the plugins_open_folder command without any pre-configured scope."
+commands.deny = ["plugins_open_folder"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-host-state"
+description = "Enables the plugin_host_state command without any pre-configured scope."
+commands.allow = ["plugin_host_state"]
+
+[[permission]]
+identifier = "deny-plugin-host-state"
+description = "Denies the plugin_host_state command without any pre-configured scope."
+commands.deny = ["plugin_host_state"]

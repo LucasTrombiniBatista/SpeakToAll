@@ -31,6 +31,8 @@ pub type SegmentCallback = Arc<dyn Fn(Value) + Send + Sync>;
 pub type ProgressCallback = Arc<dyn Fn(f64) + Send + Sync>;
 pub type CancelCallback = Arc<dyn Fn() + Send + Sync>;
 pub type UpdateEmitter = Arc<dyn Fn(Value) + Send + Sync>;
+/// `processText` dos plugins: recebe o texto final e `{source, language}` e devolve o texto a gravar.
+pub type ProcessText = Arc<dyn Fn(String, Value) -> String + Send + Sync>;
 
 /// O que a implementação de transcrição recebe.
 pub struct TranscribeRequest {
@@ -132,10 +134,8 @@ impl Status {
 struct Job {
     id: String,
     name: String,
-    /// Guardados para decisões por origem (`processText` dos plugins, na Fase 6).
-    #[allow(dead_code)]
+    /// Contexto do `processText` dos plugins.
     source: String,
-    #[allow(dead_code)]
     language: Option<String>,
     status: Status,
     progress: f64,
@@ -159,6 +159,7 @@ struct Inner {
     audio_dir: PathBuf,
     transcriber: Arc<dyn Transcriber>,
     emitter: UpdateEmitter,
+    process_text: ProcessText,
     state: Mutex<State>,
     wake: Condvar,
     /// Serializa `enqueue` para um job não começar antes do evento "queued" do anterior.
@@ -173,13 +174,14 @@ struct State {
 
 impl Jobs {
     /// Cria a fila e a thread que processa um job de cada vez.
-    pub fn new(notes: Arc<Notes>, tmp_dir: PathBuf, audio_dir: PathBuf, transcriber: Arc<dyn Transcriber>, emit: UpdateEmitter) -> Jobs {
+    pub fn new(notes: Arc<Notes>, tmp_dir: PathBuf, audio_dir: PathBuf, transcriber: Arc<dyn Transcriber>, emit: UpdateEmitter, process_text: ProcessText) -> Jobs {
         let inner = Arc::new(Inner {
             notes,
             tmp_dir,
             audio_dir,
             transcriber,
             emitter: emit,
+            process_text,
             state: Mutex::new(State { queue: VecDeque::new(), jobs: Vec::new(), shutdown: false }),
             wake: Condvar::new(),
             enqueue_lock: Mutex::new(()),
@@ -452,7 +454,7 @@ impl Inner {
 
     /// Fim do job: grava a nota (segmentos, texto e áudio quando fica) e fecha o estado.
     fn finish(&self, id: &str, result: Result<TranscribeResult, String>) {
-        let (patch, keep_audio) = {
+        let (mut patch, keep_audio, to_process) = {
             let mut state = crate::lock(&self.state);
             let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
                 return;
@@ -461,7 +463,7 @@ impl Inner {
             if job.cancelled {
                 job.status = Status::Error;
                 job.error = Some("cancelled".into());
-                (persist_patch(job), job.keep_audio)
+                (persist_patch(job), job.keep_audio, None)
             } else {
                 match result {
                     Ok(result) => {
@@ -473,16 +475,25 @@ impl Inner {
                         job.status = Status::Done;
                         job.progress = 100.0;
                         job.error = None;
-                        (persist_patch_with_text(job, text), job.keep_audio)
+                        let context = serde_json::json!({ "source": job.source, "language": job.language });
+                        (persist_patch_with_text(job, text.clone()), job.keep_audio, Some((text, context)))
                     }
                     Err(error) => {
                         job.status = Status::Error;
                         job.error = Some(error);
-                        (persist_patch(job), job.keep_audio)
+                        (persist_patch(job), job.keep_audio, None)
                     }
                 }
             }
         };
+        // Os plugins veem o texto final antes de ele ser gravado (o `await this.processText` do jobs.js),
+        // fora da trava do estado: um plugin lento não prende a lista de jobs.
+        if let Some((text, context)) = to_process {
+            let processed = (self.process_text)(text, context);
+            if let Value::Object(map) = &mut patch {
+                map.insert("text".into(), Value::String(processed));
+            }
+        }
         // A gravação final não pode falhar o job, como o `try {} catch {}` do JS.
         let _ = self.notes.update(id, patch);
         if !keep_audio {
@@ -635,6 +646,10 @@ mod tests {
     type Fixture = (tempfile::TempDir, Arc<Notes>, Arc<Jobs>, Arc<StdMutex<Vec<Value>>>);
 
     fn setup(transcriber: Arc<dyn Transcriber>) -> Fixture {
+        setup_with(transcriber, Arc::new(|text, _| text))
+    }
+
+    fn setup_with(transcriber: Arc<dyn Transcriber>, process_text: ProcessText) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let notes = Arc::new(Notes::init(&dir.path().join("notes"), Some(&dir.path().join("audio"))));
         let events = Arc::new(StdMutex::new(Vec::new()));
@@ -645,6 +660,7 @@ mod tests {
             dir.path().join("audio"),
             transcriber,
             Arc::new(move |payload| captured.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(payload)),
+            process_text,
         ));
         (dir, notes, jobs, events)
     }
@@ -782,6 +798,33 @@ mod tests {
     }
 
     #[test]
+    fn plugins_veem_o_texto_final_com_origem_e_idioma_antes_de_gravar() {
+        let (fake, started) = fake();
+        let seen = Arc::new(StdMutex::new(Vec::new()));
+        let recorded = seen.clone();
+        let (_dir, notes, jobs, _events) = setup_with(
+            fake.clone(),
+            Arc::new(move |text, context| {
+                recorded.lock().unwrap().push((text.clone(), context));
+                text.to_uppercase()
+            }),
+        );
+        let id = jobs.enqueue(args("com plugin")).unwrap();
+        assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), id);
+        fake.complete(&id, TranscribeResult { segments: vec![json!({ "t0": 0, "t1": 1000, "text": "olá mundo" })], text: None });
+        wait_for(&jobs, &id, "done");
+        assert_eq!(notes.get(&id).unwrap()["text"], "OLÁ MUNDO");
+        assert_eq!(*seen.lock().unwrap(), [("olá mundo".to_string(), json!({ "source": "import", "language": "pt" }))]);
+
+        // Job com erro não passa pelos plugins.
+        let failing = jobs.enqueue(args("erro")).unwrap();
+        assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), failing);
+        fake.fail(&failing, "deu ruim");
+        wait_for(&jobs, &failing, "error");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn audio_temporario_sai_quando_o_job_termina() {
         let (fake, started) = fake();
         let (dir, _notes, jobs, _events) = setup(fake.clone());
@@ -864,7 +907,7 @@ mod tests {
         }
         let (fake, _started) = fake();
         let notes = Arc::new(Notes::init(&dir.path().join("notes"), None));
-        let _jobs = Jobs::new(notes, tmp.clone(), dir.path().join("audio"), fake, Arc::new(|_| {}));
+        let _jobs = Jobs::new(notes, tmp.clone(), dir.path().join("audio"), fake, Arc::new(|_| {}), Arc::new(|text, _| text));
         assert!(!old.exists());
         assert!(recent.exists());
         assert!(other.exists());

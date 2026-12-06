@@ -110,9 +110,7 @@
     cancelInstall: () => invoke('engine_cancel'),
 
     // Stubs de fases futuras: devolvem o formato certo para as telas abrirem sem erro.
-    listPlugins: async () => [],
     updateStatus: async () => ({ state: 'unsupported' }),
-    checkPluginUpdates: async () => [],
 
     // Notas e transcrição (Fase 2).
     listNotes: () => invoke('notes_list'),
@@ -167,15 +165,22 @@
     onCommand: (cb) => { listen('overlay:command', (e) => cb(e.payload)); },
     onLevel: (cb) => { listen('audio:level', (e) => { if (e.payload && e.payload.source === 'dictation') cb(e.payload.level); }); },
     hide: () => invoke('overlay_hide'),
-    enablePlugin: notImplemented('enablePlugin'),
-    disablePlugin: notImplemented('disablePlugin'),
-    reloadPlugins: notImplemented('reloadPlugins'),
-    runPluginCommand: notImplemented('runPluginCommand'),
-    openPluginsFolder: notImplemented('openPluginsFolder'),
-    storeCatalog: notImplemented('storeCatalog'),
-    installPlugin: notImplemented('installPlugin'),
-    uninstallPlugin: notImplemented('uninstallPlugin'),
-    updatePlugin: notImplemented('updatePlugin'),
+
+    // Plugins e loja (Fase 6). O código dos plugins roda numa janela oculta própria; esta ponte só
+    // fala com o gerenciador e a loja no Rust.
+    listPlugins: () => invoke('plugins_list'), // [{id, manifest, enabled, loaded, error, needsUpdate, commands}]
+    enablePlugin: (id) => invoke('plugins_enable', { id }),
+    disablePlugin: (id) => invoke('plugins_disable', { id }),
+    reloadPlugins: () => invoke('plugins_reload'),
+    runPluginCommand: (pluginId, commandId) => invoke('plugins_run_command', { pluginId, commandId }),
+    openPluginsFolder: () => invoke('plugins_open_folder'),
+    storeCatalog: () => invoke('store_catalog'), // {plugins, offline, unavailable}
+    installPlugin: (id) => invoke('store_install', { id }),
+    uninstallPlugin: (id) => invoke('store_uninstall', { id }),
+    checkPluginUpdates: () => invoke('store_updates'),
+    updatePlugin: (id) => invoke('store_update', { id }),
+
+    // Atualização do app: Fase 7.
     checkUpdates: notImplemented('checkUpdates'),
     downloadUpdate: notImplemented('downloadUpdate'),
     installUpdate: notImplemented('installUpdate'),

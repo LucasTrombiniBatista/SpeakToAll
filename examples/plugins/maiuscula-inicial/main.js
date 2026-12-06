@@ -1,4 +1,7 @@
-// Plugin de exemplo. O host injeta a classe base: module.exports = ({ Plugin }) => class extends Plugin {}.
+// Plugin de exemplo (API 2). O host injeta a classe base pela factory:
+//   module.exports = ({ Plugin }) => class extends Plugin {}
+// O código roda num webview oculto: não existe `require` de módulos do Node (`fs`, `path`...).
+// Para guardar dados use `loadData`/`saveData`; para avisar o usuário, `notify`.
 module.exports = ({ Plugin }) => class MaiusculaInicial extends Plugin {
   async onload() {
     const data = (await this.loadData()) || { addPeriod: true };

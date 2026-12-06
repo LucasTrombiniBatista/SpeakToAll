@@ -29,7 +29,7 @@ const RELEASES_URL: &str = "https://github.com/LucasTrombiniBatista/SpeakToAll/r
 #[cfg(test)]
 const MENU_KEYS: [&str; 5] = ["tray.open", "tray.record", "tray.check-updates", "tray.quit", "tray.recording"];
 
-/// Comando de um plugin no menu (`setPluginCommands` do JS). Fica vazio até a Fase 6.
+/// Comando de um plugin no menu (`setPluginCommands` do JS).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginCommand {
     pub plugin_id: String,
@@ -90,8 +90,12 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 }
             }
             QUIT => app.exit(0),
-            // Fase 6: `plugin:<pluginId>:<commandId>` roda o comando do plugin.
-            id if id.starts_with(PLUGIN_PREFIX) => {}
+            // `plugin:<pluginId>:<commandId>` roda o comando do plugin (o id do plugin não tem `:`).
+            id if id.starts_with(PLUGIN_PREFIX) => {
+                if let Some((plugin_id, command_id)) = id[PLUGIN_PREFIX.len()..].split_once(':') {
+                    crate::plugins::app::run_command_detached(app, plugin_id.to_string(), command_id.to_string());
+                }
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -111,7 +115,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
 }
 
-/// Comandos dos plugins no menu (`setPluginCommands` do JS). Vazio até a Fase 6.
+/// Comandos dos plugins no menu (`setPluginCommands` do JS).
 pub fn set_plugin_commands<R: Runtime>(app: &AppHandle<R>, commands: Vec<PluginCommand>) -> tauri::Result<()> {
     lock(shared()).plugin_commands = commands;
     refresh(app)
@@ -151,6 +155,29 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let second_separator = PredefinedMenuItem::separator(app)?;
     entries.extend([&second_separator as &dyn tauri::menu::IsMenuItem<R>, &quit]);
     Menu::with_items(app, &entries)
+}
+
+/// Só em desenvolvimento: os rótulos do menu atual (o submenu de plugins vem como `Plugins > item`).
+#[cfg(debug_assertions)]
+pub fn debug_menu_labels<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    use tauri::menu::MenuItemKind;
+    let Ok(menu) = menu(app) else { return Vec::new() };
+    let mut labels = Vec::new();
+    for item in menu.items().unwrap_or_default() {
+        match item {
+            MenuItemKind::MenuItem(item) => labels.push(item.text().unwrap_or_default()),
+            MenuItemKind::Submenu(submenu) => {
+                let name = submenu.text().unwrap_or_default();
+                for inner in submenu.items().unwrap_or_default() {
+                    if let MenuItemKind::MenuItem(inner) = inner {
+                        labels.push(format!("{name} > {}", inner.text().unwrap_or_default()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    labels
 }
 
 fn plugin_item_id(command: &PluginCommand) -> String {

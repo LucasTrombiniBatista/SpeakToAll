@@ -283,9 +283,9 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 ### Fase 5: Ditado (o coração do app)
 - [x] `hotkeys/`: PoC aprovado em `src-tauri/src/hotkeys/` (hook `WH_KEYBOARD_LL` passivo, máquina `idle/held/locked`, `tapToLock`, Esc, `captureNext` de 15 s com erro `typing`, mesmo formato de `hotkeyKeys`) e `service.rs` ligando hook, máquina e app. Os testes do PoC (porte de `hotkeys.test.js`) vieram junto
 - [x] `injector.rs`: `paste` (clipboard salvo, 30 ms, Ctrl+V, restauração após 350 ms em segundo plano) e `type` (`KEYEVENTF_UNICODE`), fila serial num worker com message loop. As teclas do injetor levam `APP_INJECT_TAG`: o próprio hook as ignora
-- [x] `dictation/`: máquina igual à do `dictation.js` atrás de um `Host` (testada com fakes), descarte < 350 ms, mic mudo, nota opcional, `dictation:state`. Plugins (`processText`) são a Fase 6: `Host::process_text` hoje devolve o texto como veio
+- [x] `dictation/`: máquina igual à do `dictation.js` atrás de um `Host` (testada com fakes), descarte < 350 ms, mic mudo, nota opcional, `dictation:state`. Os plugins (`processText`) entraram na Fase 6
 - [x] `overlay.rs`: janela sem foco (`WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW` por último, subclasse com `WM_DPICHANGED` e `RemoveWindowSubclass`, memória `LOW` quando escondida), barras por `audio:level`, bipes por Web Audio, `overlay:preview`
-- [x] Bandeja completa (Gravar/Parar, ícone de gravação, Verificar atualizações levando à página de Releases até a Fase 7, submenu de plugins vazio até a Fase 6)
+- [x] Bandeja completa (Gravar/Parar, ícone de gravação, Verificar atualizações levando à página de Releases até a Fase 7, submenu de plugins, preenchido na Fase 6)
 - Todas as janelas, a principal também, passam a usar os mesmos `additional_browser_args` (`windows::BROWSER_ARGS`), com `--autoplay-policy=no-user-gesture-required` para os bipes (o jingle da abertura toca sem clique, como no Electron)
 - Microfone lento: o overlay mostra "Abrindo microfone…" (sem bipe nem onda) até o dispositivo abrir; só então vira gravando (bipe, onda, ícone vermelho). Soltar antes mostra "O microfone demorou, tente de novo"
 - O microfone abre numa thread própria, em ordem: soltar o atalho antes de o driver abrir (6 a 10 s no Intel Smart Sound) espera a abertura, e o ditado é descartado por ser curto
@@ -295,11 +295,15 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** dá para ditar segurando F9 no Bloco de Notas, no Chrome, no Discord e no VS Code, nos dois modos de injeção, sem roubar o foco.
 
 ### Fase 6: Plugins e loja
-- [ ] Webview oculto `plugins` + `plugin-host.html` + classe `Plugin` portada (D5)
-- [ ] `plugins/host.rs`: scan, validar manifest (`apiVersion`), enable/disable/reload, `processText` com timeout, `dispatch` de eventos, kill switch, modo restrito
-- [ ] `plugins/store.rs`: catálogo com cache offline, install/update/uninstall via GitHub Releases, `checkUpdates`
-- [ ] Capability da janela `plugins` com só os comandos da API
-- [ ] Exemplo `maiuscula-inicial` atualizado; `plugins.md` com a API v2 e o guia de migração
+- [x] Janela oculta `plugins` + `plugin-host.html` + classe `Plugin` portada (D5); a janela só nasce quando há plugin ativo para carregar
+- [x] `plugins/host.rs`: scan, validação do manifest (`apiVersion`), enable/disable/reload, `processText` encadeado com prazo de 2 s por plugin, `dispatch` de eventos, kill switch, modo restrito, `loadData`/`saveData`, `notes.*`, `getSettings`, `notify`, comandos na bandeja
+- [x] `plugins/store.rs`: catálogo com cache offline, install/update/uninstall pelos Releases (assets `manifest.json` e `main.js`, ou um zip extraído com cuidado), `checkUpdates`
+- [x] Capability da janela `plugins` com só os comandos da API (sem eventos); a janela principal não chama esses comandos
+- [x] `Host::process_text` do ditado chama os plugins; `dictation:state`, `dictation:text`, `note:created` e `settings:changed` chegam aos plugins
+- [x] Exemplo `maiuscula-inicial` na API 2; `plugins.md` com a API v2 e o guia de migração da v1
+- Plugin que trava a página (laço infinito): depois do prazo e de um `ping` sem resposta, a janela é recriada, o plugin fica de fora e os outros recarregam
+- O `processText` também vale para importações e reuniões (`jobs`): o texto final passa pelos plugins antes de ser gravado, como no Electron
+- **Validado rodando** (pasta de dados temporária, GitHub falso em `127.0.0.1`): o exemplo instalou pela loja, foi ativado, processou o texto sem microfone, o comando alterou o resultado e entrou no submenu da bandeja (conferido pelo modelo do menu; o clique no menu desenhado do Windows não foi automatizado); a aba Plugins/Loja funcionou pela interface; modo restrito descarrega tudo e volta; plugin com `require(fs)` e plugin da API 1 aparecem com a mensagem; plugin que não responde (2 s) e plugin que lança erro deixam o texto intacto; timers e `registerInterval` rodam normalmente na janela oculta
 - **Pronto quando:** o exemplo instala pela loja, processa o ditado e o comando aparece na bandeja.
 
 ### Fase 7: Empacotamento, atualização e lançamento

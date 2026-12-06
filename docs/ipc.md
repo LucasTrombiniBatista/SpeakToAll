@@ -134,3 +134,36 @@ No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, 
 | `hide()` (só no overlay) | `overlay_hide` | a pílula terminou a animação de saída |
 
 O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command` com os tipos do Electron mais dois: `start` com `opening: true` (o microfone ainda abre: texto "Abrindo microfone…", sem bipe nem onda) seguido de `recording` (abriu: bipe e onda). Soltar o atalho antes disso mostra `error` com "O microfone demorou, tente de novo". A pré-visualização manda `start` com `preview: true` e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone nem envia `overlay:audio`. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}` (`recording` só depois de o microfone abrir). Todas as janelas do app, a principal também, usam `--autoplay-policy=no-user-gesture-required` (`windows::BROWSER_ARGS`): o WebView2 exige o mesmo ambiente em todas e o overlay precisa tocar os bipes sem clique.
+
+### Tauri: plugins e loja (Fase 6)
+
+Os métodos de plugins e loja do `window.wp` são os mesmos do Electron, agora sobre comandos do Rust. A lista de plugins ganhou `needsUpdate` (plugin da API 1: aparece com o aviso e não pode ser ativado). As falhas chegam como texto no `catch` do `invoke`, sem o prefixo do `ipcMain`.
+
+| `window.wp.` | Comando | Retorno |
+|---|---|---|
+| `listPlugins()` | `plugins_list` | `[{id, manifest, enabled, loaded, error, needsUpdate, commands}]` |
+| `enablePlugin(id)` / `disablePlugin(id)` | `plugins_enable` / `plugins_disable` | lista atualizada |
+| `reloadPlugins()` | `plugins_reload` | lista atualizada |
+| `runPluginCommand(pluginId, commandId)` | `plugins_run_command` | — (erro do plugin vira erro do comando) |
+| `openPluginsFolder()` | `plugins_open_folder` | — |
+| `storeCatalog()` | `store_catalog` | `{plugins, offline, unavailable}` |
+| `installPlugin(id)` / `updatePlugin(id)` | `store_install` / `store_update` | manifest instalado |
+| `uninstallPlugin(id)` | `store_uninstall` | lista atualizada |
+| `checkPluginUpdates()` | `store_updates` | `[{id, name, current, latest, minAppVersion, compatible}]` (`compatible` também exige a API 2) |
+
+O código dos plugins roda na janela oculta `plugins` (`src/renderer/plugins/plugin-host.html`), criada só quando há plugin para carregar. Ela tem uma capability própria, **sem `core:event` e sem nenhum comando geral do app**; a janela principal, por sua vez, não chama os comandos `plugin_*`. As mensagens do Rust para a página vão por `eval` (`window.__pluginHost.receive(msg)`), nunca por eventos, para o código de um plugin não conseguir assinar `settings:changed` (que carrega a chave da IA).
+
+| Comando da janela `plugins` | Para quê |
+|---|---|
+| `plugin_host_ready` | a página carregou e escuta o Rust |
+| `plugin_host_reply(id, ok, value)` | resposta a um pedido do Rust: `load`, `process`, `run-command`, `ping` |
+| `plugin_host_state(pluginId, commands, processors)` | comandos e processadores atuais de um plugin |
+| `plugin_host_fail(pluginId, message)` | erro em evento, intervalo ou processador |
+| `plugin_notify(pluginId, message)` | toast na janela principal (`plugins:notice`) |
+| `plugin_settings_get` | `app.getSettings()`: só `uiLanguage`, `language`, `injectMode`, `theme`, `hotkey`, `hotkeyMode` |
+| `plugin_data_load(pluginId)` / `plugin_data_save(pluginId, data)` | `loadData`/`saveData` |
+| `plugin_notes_list`, `plugin_notes_get(id)`, `plugin_notes_create(partial)`, `plugin_notes_update(id, patch)` | `app.notes.*` |
+
+Mensagens do Rust para a página (`{type, reqId?, ...}`): `load` (`pluginId`, `manifest`, `code`, `appVersion`), `unload`, `process` (`pluginId`, `text`, `ctx`), `run-command`, `dispatch` (`event`, `payload`) e `ping`. Cada pedido tem prazo: 2 s por plugin no `process`, 10 s no `load`, 60 s num comando. Estourar o prazo deixa o texto como estava e registra o erro no plugin; se a página também não responde a um `ping`, ela está presa num laço do plugin: a janela é recriada, o plugin fica de fora até ser ativado de novo e os outros recarregam.
+
+Variável de ambiente para testes: `STA_GITHUB_API` troca `https://api.github.com` (servidor falso). `SPEAKTOALL_PLUGINS_SELFTEST=<id>` (só em build de desenvolvimento) instala o plugin pela loja, ativa, processa um texto de exemplo sem microfone, roda o comando dele e imprime o submenu da bandeja no stderr.

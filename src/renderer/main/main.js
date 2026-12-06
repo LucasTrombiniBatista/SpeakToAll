@@ -859,7 +859,8 @@ async function renderInstalled() {
     const input = el('input');
     input.type = 'checkbox';
     input.checked = p.enabled;
-    input.disabled = !p.manifest;
+    // No Tauri, plugin da API antiga (needsUpdate) aparece com o aviso, mas não pode ser ativado.
+    input.disabled = !p.manifest || (api.isTauri && !!p.needsUpdate);
     input.setAttribute('aria-label', t('js.enable-plugin', { name: m.name || p.id }, 'Ativar {name}'));
     input.addEventListener('change', () => (input.checked ? api.enablePlugin(p.id) : api.disablePlugin(p.id)));
     toggle.append(input, el('span'));

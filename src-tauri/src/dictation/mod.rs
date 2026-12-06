@@ -79,10 +79,12 @@ pub trait Host: Send + Sync + 'static {
     /// Solta o microfone e descarta o que foi gravado.
     fn discard_mic(&self);
     fn transcribe(&self, wav: Vec<u8>, language: String) -> Boxed<Result<Transcription, String>>;
-    /// Ponto de extensão dos plugins (`processText`, Fase 6): hoje devolve o texto como veio.
+    /// Ponto de extensão dos plugins (`processText`): sem plugins devolve o texto como veio.
     fn process_text(&self, text: String, _language: String) -> Boxed<Result<String, String>> {
         Box::pin(async move { Ok(text) })
     }
+    /// O texto final do ditado está pronto (`dictation:text` dos plugins), antes de ser injetado.
+    fn dictated(&self, _text: &str, _language: &str) {}
     /// Injeta o texto no app em foco. `mode` é `paste` ou `type`. Bloqueia até o texto sair.
     fn inject(&self, text: &str, mode: &str) -> Result<(), String>;
     fn overlay(&self, command: Value);
@@ -345,6 +347,7 @@ impl Dictation {
         if !self.is_current(session) {
             return Ok(());
         }
+        self.host.dictated(&text, &language);
 
         let host = self.host.clone();
         let (inject_text, mode) = (text.clone(), js::text(settings.get("injectMode")));
