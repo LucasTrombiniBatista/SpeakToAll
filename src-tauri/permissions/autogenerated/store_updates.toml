@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-updates"
+description = "Enables the store_updates command without any pre-configured scope."
+commands.allow = ["store_updates"]
+
+[[permission]]
+identifier = "deny-store-updates"
+description = "Denies the store_updates command without any pre-configured scope."
+commands.deny = ["store_updates"]

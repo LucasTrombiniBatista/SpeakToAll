@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-host-fail"
+description = "Enables the plugin_host_fail command without any pre-configured scope."
+commands.allow = ["plugin_host_fail"]
+
+[[permission]]
+identifier = "deny-plugin-host-fail"
+description = "Denies the plugin_host_fail command without any pre-configured scope."
+commands.deny = ["plugin_host_fail"]

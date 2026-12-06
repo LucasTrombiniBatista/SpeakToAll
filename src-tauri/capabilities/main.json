@@ -1,7 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -48,6 +50,17 @@
     "allow-hotkey-capture",
     "allow-hotkey-cancel-capture",
     "allow-overlay-preview",
+    "allow-plugins-list",
+    "allow-plugins-enable",
+    "allow-plugins-disable",
+    "allow-plugins-reload",
+    "allow-plugins-run-command",
+    "allow-plugins-open-folder",
+    "allow-store-catalog",
+    "allow-store-install",
+    "allow-store-uninstall",
+    "allow-store-updates",
+    "allow-store-update",
     "clipboard-manager:allow-read-text"
   ]
 }

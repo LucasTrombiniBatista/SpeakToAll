@@ -17,6 +17,7 @@ use crate::{
     hotkeys::service::HotkeyService,
     injector::{self, Mode, Options},
     notes::Notes,
+    plugins::host::PluginHost,
     settings, tray, translations, windows,
 };
 
@@ -80,6 +81,23 @@ impl<R: Runtime> Host for AppHost<R> {
         Box::pin(async move { engine.transcribe(wav, Some(&language)).await })
     }
 
+    fn process_text(&self, text: String, language: String) -> Boxed<Result<String, String>> {
+        let plugins = self.app.try_state::<Arc<PluginHost>>().map(|host| host.inner().clone());
+        Box::pin(async move {
+            match plugins {
+                // Falha de plugin nunca chega aqui: o gerenciador devolve o texto intacto.
+                Some(plugins) => Ok(plugins.process_text(text, json!({ "source": "dictation", "language": language })).await),
+                None => Ok(text),
+            }
+        })
+    }
+
+    fn dictated(&self, text: &str, language: &str) {
+        if let Some(plugins) = self.app.try_state::<Arc<PluginHost>>() {
+            plugins.dispatch("dictation:text", json!({ "text": text, "language": language }));
+        }
+    }
+
     fn inject(&self, text: &str, mode: &str) -> Result<(), String> {
         let mode = if mode == "type" { Mode::Type } else { Mode::Paste };
         injector::inject_with(text, &Options::new(mode))
@@ -95,6 +113,9 @@ impl<R: Runtime> Host for AppHost<R> {
 
     fn state_changed(&self, state: &str) {
         let _ = self.app.emit_to(windows::LABEL, STATE_EVENT, json!({ "state": state }));
+        if let Some(plugins) = self.app.try_state::<Arc<PluginHost>>() {
+            plugins.dispatch("dictation:state", json!({ "state": state }));
+        }
         // O ícone vermelho só vale enquanto grava; `needs-setup` não é um estado do ditado.
         if state != "needs-setup" {
             let _ = tray::set_recording(&self.app, state == "recording");

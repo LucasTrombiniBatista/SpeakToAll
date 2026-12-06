@@ -2,6 +2,8 @@
 // Cada arquivo de teste usa uma parte diferente destas funções.
 #![allow(dead_code)]
 
+pub mod plugin_env;
+
 use std::{
     io::{Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},

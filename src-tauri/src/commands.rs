@@ -527,6 +527,15 @@ fn apply_changes<R: Runtime>(app: &AppHandle<R>, changed: &[String]) {
             hotkeys.configure(&current);
         }
     }
+    // Plugins: `settings:changed` com as configurações seguras, e o modo restrito recarrega tudo.
+    if let Some(plugins) = app.try_state::<Arc<crate::plugins::host::PluginHost>>().map(|host| host.inner().clone()) {
+        plugins.dispatch("settings:changed", plugins.get_settings());
+        if changed.iter().any(|key| key == "restrictedMode") {
+            tauri::async_runtime::spawn(async move {
+                plugins.reload().await;
+            });
+        }
+    }
     // Como o RESTART_KEYS do main.js: nunca no meio de uma instalação (quem instala sobe o motor no fim).
     if changed.iter().any(|key| ENGINE_RESTART_KEYS.contains(&key.as_str())) {
         // Adiado: quem digita o prompt inicial não deve gerar um python.exe por tecla.

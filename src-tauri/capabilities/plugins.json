@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugins",
+  "description": "Janela oculta que roda o código dos plugins: só a API de plugin, nenhum comando geral do app e nenhum evento.",
+  "windows": [
+    "plugins"
+  ],
+  "permissions": [
+    "allow-plugin-host-ready",
+    "allow-plugin-host-reply",
+    "allow-plugin-host-state",
+    "allow-plugin-host-fail",
+    "allow-plugin-notify",
+    "allow-plugin-settings-get",
+    "allow-plugin-data-load",
+    "allow-plugin-data-save",
+    "allow-plugin-notes-list",
+    "allow-plugin-notes-get",
+    "allow-plugin-notes-create",
+    "allow-plugin-notes-update"
+  ]
+}
