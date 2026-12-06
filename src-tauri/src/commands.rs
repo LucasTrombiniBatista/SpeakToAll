@@ -18,6 +18,7 @@ use crate::{
     ai::{self, Ai},
     config::Config,
     engine::{self, Engine},
+    hotkeys::service::HotkeyService,
     i18n::I18n,
     integrations::obsidian,
     jobs::{EnqueueArgs, Jobs},
@@ -152,6 +153,9 @@ pub async fn engine_cancel(engine: State<'_, Arc<Engine>>) -> Result<(), String>
 
 /// Chaves que mudam a linha de comando do servidor: precisam reiniciar o motor.
 const ENGINE_RESTART_KEYS: [&str; 5] = ["model", "language", "initialPrompt", "threads", "transcriptionQuality"];
+
+/// Chaves que mudam o atalho global de ditado.
+const HOTKEY_KEYS: [&str; 3] = ["hotkeyKeys", "hotkeyMode", "tapToLock"];
 
 /// Espera sem novas mudanças antes de reiniciar o motor.
 const ENGINE_RESTART_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
@@ -515,6 +519,13 @@ fn apply_changes<R: Runtime>(app: &AppHandle<R>, changed: &[String]) {
     }
     if changed.iter().any(|key| key == "startWithWindows") {
         crate::sync_autostart(app);
+    }
+    // Como o HOTKEY_KEYS do main.js. Sem a trava das configurações: reconfigurar pode cancelar um ditado.
+    if changed.iter().any(|key| HOTKEY_KEYS.contains(&key.as_str())) {
+        if let Some(hotkeys) = app.try_state::<Arc<HotkeyService>>() {
+            let current = settings(app).get();
+            hotkeys.configure(&current);
+        }
     }
     // Como o RESTART_KEYS do main.js: nunca no meio de uma instalação (quem instala sobe o motor no fim).
     if changed.iter().any(|key| ENGINE_RESTART_KEYS.contains(&key.as_str())) {

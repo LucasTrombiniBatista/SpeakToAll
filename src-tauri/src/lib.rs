@@ -5,12 +5,16 @@ pub mod ai;
 pub mod audio;
 pub mod commands;
 pub mod config;
+pub mod dictation;
 pub mod engine;
+pub mod hotkeys;
+pub mod injector;
 pub mod i18n;
 pub mod integrations;
 pub mod jobs;
 mod js;
 pub mod notes;
+pub mod overlay;
 pub mod paths;
 pub mod text;
 pub mod tray;
@@ -23,9 +27,10 @@ use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
 pub use audio::commands::{
-    dictation_cancel, dictation_start, dictation_stop, meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
+    meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
     transcribe_pick_files,
 };
+pub use dictation::commands::{hotkey_cancel_capture, hotkey_capture, overlay_hide, overlay_preview};
 pub use commands::{
     ai_chat, ai_models, ai_summarize, engine_cancel, engine_hardware, engine_install, engine_status, i18n_get, meeting_done, notes_delete, notes_export, notes_get, notes_list, notes_update,
     obsidian_open, obsidian_pick_vault, obsidian_status, obsidian_suggest, obsidian_write, settings_get, settings_set,
@@ -36,7 +41,9 @@ use crate::{
     ai::Ai,
     audio::AudioService,
     config::Config,
+    dictation::{host::AppHost, Dictation},
     engine::{server::EngineTranscriber, Engine, Paths as EnginePaths, Sources},
+    hotkeys::{machine::Event as HotkeyEvent, service::HotkeyService},
     i18n::I18n,
     jobs::Jobs,
     notes::Notes,
@@ -97,15 +104,16 @@ pub fn run() {
             audio::commands::mic_list,
             audio::commands::mic_test_start,
             audio::commands::mic_test_stop,
-            audio::commands::dictation_start,
-            audio::commands::dictation_stop,
-            audio::commands::dictation_cancel,
             audio::commands::meeting_start,
             audio::commands::meeting_status,
             audio::commands::meeting_stop,
             audio::commands::meeting_cancel,
             audio::commands::transcribe_pick_files,
-            audio::commands::transcribe_import
+            audio::commands::transcribe_import,
+            dictation::commands::hotkey_capture,
+            dictation::commands::hotkey_cancel_capture,
+            dictation::commands::overlay_preview,
+            dictation::commands::overlay_hide
         ])
         .setup(move |app| {
             let language = settings(app.handle()).text("uiLanguage").to_string();
@@ -169,6 +177,27 @@ pub fn run() {
             // Sobe o motor em segundo plano se já estiver instalado; o app abre sem esperar o modelo carregar.
             commands::start_engine(app.handle());
 
+            // Ditado (Fase 5): o atalho global liga a máquina do ditado, que usa o áudio, o motor, o
+            // injetor, o overlay e as notas. O hook só é instalado aqui, nunca nos testes.
+            let dictation = Dictation::new(Arc::new(AppHost::new(app.handle().clone(), data_dir.join("audio"))));
+            let hotkeys = HotkeyService::new({
+                let dictation = dictation.clone();
+                Arc::new(move |event| match event {
+                    HotkeyEvent::Start => dictation.start(),
+                    HotkeyEvent::Stop => dictation.stop(),
+                    HotkeyEvent::Lock => dictation.lock(),
+                    HotkeyEvent::Cancel => dictation.cancel(),
+                })
+            });
+            let current = settings(app.handle()).get();
+            hotkeys.configure(&current);
+            app.manage(dictation);
+            app.manage(hotkeys.clone());
+            overlay::create(app.handle())?;
+            if let Err(error) = hotkeys.start() {
+                eprintln!("[atalho] não foi possível instalar o atalho global: {error}");
+            }
+
             tray::create(app.handle())?;
             // Mantém o registro do Windows igual ao `startWithWindows` salvo (só no app empacotado).
             sync_autostart(app.handle());
@@ -199,6 +228,9 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 // Reunião em andamento: guarda o que foi gravado (vira nota) antes de soltar os dispositivos.
                 audio::commands::save_meeting_on_exit(app);
+                if let Some(hotkeys) = app.try_state::<Arc<HotkeyService>>() {
+                    hotkeys.stop();
+                }
                 // Solta o microfone e o som do sistema antes de qualquer outra coisa.
                 if let Some(audio) = app.try_state::<Arc<AudioService>>() {
                     audio.shutdown();

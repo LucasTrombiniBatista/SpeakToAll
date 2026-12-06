@@ -288,6 +288,8 @@
   "overlay.locked": "LOCKED",
   "overlay.mic-silent": "No signal from the microphone. Is another app using it?",
   "overlay.mic-unavailable": "Microphone unavailable",
+  "overlay.opening": "Opening microphone…",
+  "overlay.mic-slow": "The microphone took too long, try again",
   "onboarding.troca-de-motor": "SpeakToAll switched speech engines. Pick the model to download again.",
   "onboarding.modelo-base": "145 MB · the lightest, for modest PCs",
   "onboarding.modelo-small": "464 MB · fast and accurate for everyday use",

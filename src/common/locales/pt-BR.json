@@ -288,6 +288,8 @@
   "overlay.locked": "TRAVADO",
   "overlay.mic-silent": "Microfone sem sinal. Está em uso por outro app?",
   "overlay.mic-unavailable": "Microfone indisponível",
+  "overlay.opening": "Abrindo microfone…",
+  "overlay.mic-slow": "O microfone demorou, tente de novo",
   "onboarding.troca-de-motor": "O SpeakToAll trocou de motor de reconhecimento. Escolha o modelo para baixar de novo.",
   "onboarding.modelo-base": "145 MB · o mais leve, para PCs modestos",
   "onboarding.modelo-small": "464 MB · rápido e preciso no dia a dia",

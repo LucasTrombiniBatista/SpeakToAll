@@ -4,8 +4,8 @@
 // Contrato (além de `docs/ipc.md`, que só tinha `transcribe:start` e `meeting:done`):
 // - `mic_list` -> `{ devices: [{id, name, default}], selected }`; migra `micDevice` se for um id antigo;
 // - `mic_test_start` / `mic_test_stop`: níveis do mic no onboarding;
-// - `dictation_start` / `dictation_stop` / `dictation_cancel`: o ditado grava e entrega o WAV por caminho
-//   (o ditado com hotkey é da Fase 5);
+// - `dictation_start` / `dictation_stop` / `dictation_cancel`: NÃO são mais comandos do app (Fase 5: o ditado
+//   roda inteiro no Rust, em `dictation/`); as funções ficam só para os testes de áudio pelo IPC;
 // - `meeting_start` / `meeting_stop` / `meeting_cancel`: reunião com som do sistema e mic;
 // - `transcribe_pick_files` / `transcribe_import`: importação por caminho, com o diálogo nativo ou os
 //   caminhos dos arquivos soltos na janela.
@@ -38,7 +38,7 @@ pub const LEVEL_EVENT: &str = "audio:level";
 /// chama `meeting_stop` para guardar o que foi gravado.
 pub const MEETING_ENDED_EVENT: &str = "meeting:ended";
 
-fn level_emitter<R: Runtime>(app: &AppHandle<R>, source: &'static str) -> LevelFn {
+pub(crate) fn level_emitter<R: Runtime>(app: &AppHandle<R>, source: &'static str) -> LevelFn {
     let app = app.clone();
     Arc::new(move |level| {
         let _ = app.emit(LEVEL_EVENT, json!({ "source": source, "level": level }));
@@ -54,7 +54,7 @@ fn started_json(started: &Started) -> Value {
 }
 
 /// `micDevice` salvo, como o backend o entende (`None` = padrão do sistema).
-fn saved_spec(config: &Mutex<Config>) -> Option<String> {
+pub(crate) fn saved_spec(config: &Mutex<Config>) -> Option<String> {
     mic::spec_of(lock(config).text("micDevice"))
 }
 

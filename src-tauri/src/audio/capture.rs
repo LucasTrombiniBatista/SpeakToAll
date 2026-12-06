@@ -242,20 +242,44 @@ struct Slot {
 pub struct AudioHandle {
     tx: Sender<Cmd>,
     busy: Arc<AtomicBool>,
+    /// Vira `true` quando a thread de áudio termina (inclusive depois de uma chamada de driver que demorou).
+    exited: Arc<AtomicBool>,
 }
 
+/// Erro de uma abertura que estourou `OPEN_TIMEOUT`: a thread desse handle pode estar presa no driver.
+#[derive(Debug)]
+pub struct OpenTimeout;
+impl std::fmt::Display for OpenTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "timeout de {} s abrindo o dispositivo (driver travado?)", OPEN_TIMEOUT.as_secs())
+    }
+}
+impl std::error::Error for OpenTimeout {}
+
 impl AudioHandle {
-    pub fn spawn() -> Self {
+    /// `first_id` é o primeiro id de fonte desta thread: handles diferentes do mesmo tipo nunca repetem ids.
+    pub fn spawn(first_id: usize) -> Self {
         now_ns();
         let (tx, rx) = channel();
         let busy = Arc::new(AtomicBool::new(false));
-        let b = busy.clone();
-        std::thread::Builder::new().name("audio".into()).spawn(move || audio_thread(rx, b)).expect("thread de áudio");
-        Self { tx, busy }
+        let exited = Arc::new(AtomicBool::new(false));
+        let (b, e) = (busy.clone(), exited.clone());
+        std::thread::Builder::new().name("audio".into()).spawn(move || audio_thread(rx, b, e, first_id)).expect("thread de áudio");
+        Self { tx, busy, exited }
     }
 
-    /// Abre com timeout de 15 s (`OPEN_TIMEOUT`). Em timeout a thread NUNCA é morta: novas aberturas são recusadas
-    /// até a anterior terminar (o resultado tardio é descartado e o stream fechado).
+    /// Pede à thread que termine assim que a chamada atual voltar. Nunca a mata: se o driver devolver, ela
+    /// descarta a abertura tardia (fechando o stream) e sai sozinha.
+    pub fn retire(&self) {
+        let _ = self.tx.send(Cmd::Shutdown);
+    }
+
+    pub fn finished(&self) -> bool {
+        self.exited.load(Ordering::SeqCst)
+    }
+
+    /// Abre com timeout de 15 s (`OPEN_TIMEOUT`). Em timeout a thread NUNCA é morta: quem chama (`Supervisor`)
+    /// a abandona e usa outro handle (o resultado tardio é descartado e o stream fechado).
     pub fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
         if self.busy.swap(true, Ordering::SeqCst) {
             bail!("uma abertura anterior ainda está pendente na thread de áudio (driver travado?)");
@@ -264,7 +288,7 @@ impl AudioHandle {
         self.tx.send(Cmd::Open { kind, spec: spec.map(String::from), reply }).map_err(|_| anyhow!("thread de áudio encerrada"))?;
         match rx.recv_timeout(OPEN_TIMEOUT) {
             Ok(r) => r.map_err(|e| anyhow!(e)),
-            Err(_) => bail!("timeout de {} s abrindo o dispositivo; novas aberturas recusadas até a pendente terminar", OPEN_TIMEOUT.as_secs()),
+            Err(_) => Err(anyhow::Error::new(OpenTimeout)),
         }
     }
 
@@ -312,16 +336,25 @@ impl Drop for BusyGuard {
     }
 }
 
+/// Marca a thread como terminada ao sair do escopo, inclusive por pânico.
+struct ExitGuard(Arc<AtomicBool>);
+impl Drop for ExitGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Slot aberto sem dispositivo específico segue o padrão do Windows.
 pub fn spec_is_default(spec: Option<&str>) -> bool {
     spec.is_none_or(|s| s.is_empty() || s == "default")
 }
 
-fn audio_thread(rx: Receiver<Cmd>, busy: Arc<AtomicBool>) {
+fn audio_thread(rx: Receiver<Cmd>, busy: Arc<AtomicBool>, exited: Arc<AtomicBool>, first_id: usize) {
     let mut cache = Cache::default();
     let mut slots: Vec<Slot> = Vec::new();
-    let mut next_id = 0;
+    let mut next_id = first_id;
     let _thread_guard = BusyGuard(busy.clone());
+    let _exit_guard = ExitGuard(exited);
     let (ntx, nrx) = channel();
     let _watcher = super::notify::Watcher::start(ntx).map_err(|e| eprintln!("[aviso] sem notificação de dispositivo padrão: {e}")).ok();
     loop {
@@ -568,35 +601,157 @@ pub trait Backend: Send + Sync {
     fn close(&self, id: usize);
 }
 
+/// Máximo de threads de áudio abandonadas (presas no driver) vivas ao mesmo tempo, por tipo de fonte.
+pub const MAX_ABANDONED: usize = 3;
+/// Intervalo entre os ids de fontes de threads diferentes do mesmo tipo.
+const ID_STRIDE: usize = 1_000_000;
+
+/// O que o `Supervisor` precisa de uma thread de áudio (o `AudioHandle` real, ou um falso nos testes).
+pub trait Worker: Send + Sync {
+    fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened>;
+    fn close(&self, id: usize);
+    fn list(&self) -> Result<Vec<ListEntry>>;
+    /// Pede que a thread termine quando a chamada em curso voltar (nunca a mata).
+    fn retire(&self);
+    fn finished(&self) -> bool;
+}
+
+impl Worker for AudioHandle {
+    fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
+        AudioHandle::open(self, kind, spec)
+    }
+    fn close(&self, id: usize) {
+        AudioHandle::close(self, id)
+    }
+    fn list(&self) -> Result<Vec<ListEntry>> {
+        AudioHandle::list(self)
+    }
+    fn retire(&self) {
+        AudioHandle::retire(self)
+    }
+    fn finished(&self) -> bool {
+        AudioHandle::finished(self)
+    }
+}
+
+struct Pool<W> {
+    current: Option<Arc<W>>,
+    abandoned: Vec<Arc<W>>,
+    generation: usize,
+}
+
+/// Dono da thread de áudio de um tipo de fonte. Se uma abertura estoura o timeout, a thread é ABANDONADA
+/// (nunca morta: se o driver voltar, ela fecha o que abriu e sai sozinha) e a próxima abertura usa uma thread
+/// nova. No máximo `MAX_ABANDONED` ficam vivas; além disso as aberturas são recusadas com uma mensagem clara.
+pub struct Supervisor<W: Worker> {
+    pool: std::sync::Mutex<Pool<W>>,
+    factory: Box<dyn Fn(usize) -> W + Send + Sync>,
+}
+
+impl<W: Worker> Supervisor<W> {
+    pub fn new(factory: impl Fn(usize) -> W + Send + Sync + 'static) -> Self {
+        Self { pool: std::sync::Mutex::new(Pool { current: None, abandoned: Vec::new(), generation: 0 }), factory: Box::new(factory) }
+    }
+
+    fn pool(&self) -> std::sync::MutexGuard<'_, Pool<W>> {
+        self.pool.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Thread atual (criada no primeiro uso). Recusa se há threads demais presas.
+    fn current(&self) -> Result<Arc<W>> {
+        let mut pool = self.pool();
+        pool.abandoned.retain(|w| !w.finished());
+        if let Some(w) = &pool.current {
+            return Ok(w.clone());
+        }
+        if pool.abandoned.len() >= MAX_ABANDONED {
+            bail!("o driver do microfone travou {} vezes e continua preso; feche os apps que usam o microfone ou reinicie o computador", pool.abandoned.len());
+        }
+        let w = Arc::new((self.factory)(pool.generation * ID_STRIDE));
+        pool.generation += 1;
+        pool.current = Some(w.clone());
+        Ok(w)
+    }
+
+    pub fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
+        let worker = self.current()?;
+        let result = worker.open(kind, spec);
+        if matches!(&result, Err(e) if e.downcast_ref::<OpenTimeout>().is_some()) {
+            let mut pool = self.pool();
+            // Só abandona se ninguém já o fez (duas aberturas simultâneas do mesmo tipo).
+            if pool.current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &worker)) {
+                pool.current = None;
+                worker.retire();
+                pool.abandoned.push(worker);
+            }
+        }
+        result
+    }
+
+    pub fn close(&self, id: usize) {
+        if let Ok(worker) = self.current() {
+            worker.close(id);
+        } else {
+            // Sem thread nova possível, o fechamento vai para as abandonadas (elas o enfileiram).
+            for w in &self.pool().abandoned {
+                w.close(id);
+            }
+        }
+    }
+
+    pub fn list(&self) -> Result<Vec<ListEntry>> {
+        self.current()?.list()
+    }
+
+    /// Quantas threads abandonadas ainda não terminaram.
+    pub fn abandoned(&self) -> usize {
+        let mut pool = self.pool();
+        pool.abandoned.retain(|w| !w.finished());
+        pool.abandoned.len()
+    }
+}
+
+impl<W: Worker> Drop for Supervisor<W> {
+    fn drop(&mut self) {
+        for w in &self.pool().abandoned {
+            w.retire();
+        }
+    }
+}
+
 /// Dispositivos reais. Cada tipo de fonte tem a sua própria thread de áudio, criada só no primeiro uso:
 /// um driver de microfone travado não bloqueia o loopback, a listagem nem o fechamento. Os ids de
 /// fonte levam o tipo no bit mais baixo (`id * 2 + 1` para loopback), porque cada thread numera os seus.
-#[derive(Default)]
 pub struct System {
-    mic: OnceLock<AudioHandle>,
-    loopback: OnceLock<AudioHandle>,
+    mic: Supervisor<AudioHandle>,
+    loopback: Supervisor<AudioHandle>,
+}
+
+impl Default for System {
+    fn default() -> Self {
+        Self { mic: Supervisor::new(AudioHandle::spawn), loopback: Supervisor::new(AudioHandle::spawn) }
+    }
 }
 
 impl System {
-    fn handle(&self, kind: Kind) -> &AudioHandle {
-        let cell = if kind == Kind::Mic { &self.mic } else { &self.loopback };
-        cell.get_or_init(AudioHandle::spawn)
+    fn supervisor(&self, kind: Kind) -> &Supervisor<AudioHandle> {
+        if kind == Kind::Mic { &self.mic } else { &self.loopback }
     }
 }
 
 impl Backend for System {
     fn list(&self) -> Result<Vec<ListEntry>> {
         // A thread do loopback atende a listagem (a do microfone é a que costuma travar).
-        self.handle(Kind::Loopback).list()
+        self.loopback.list()
     }
     fn open(&self, kind: Kind, spec: Option<&str>) -> Result<Opened> {
-        let mut opened = self.handle(kind).open(kind, spec)?;
+        let mut opened = self.supervisor(kind).open(kind, spec)?;
         opened.id = opened.id * 2 + usize::from(kind == Kind::Loopback);
         Ok(opened)
     }
     fn close(&self, id: usize) {
         let kind = if id % 2 == 1 { Kind::Loopback } else { Kind::Mic };
-        self.handle(kind).close(id / 2);
+        self.supervisor(kind).close(id / 2);
     }
 }
 
@@ -734,6 +889,110 @@ impl Backend for Synthetic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
+
+    /// Thread de áudio falsa: a primeira `hang` aberturas só voltam quando o teste libera (driver preso).
+    struct Fake {
+        id: usize,
+        hang: bool,
+        gate: Gate,
+        finished: Arc<AtomicBool>,
+        retired: AtomicBool,
+        opens: AtomicUsize,
+    }
+    impl Worker for Fake {
+        fn open(&self, _kind: Kind, _spec: Option<&str>) -> Result<Opened> {
+            self.opens.fetch_add(1, Ordering::SeqCst);
+            if self.hang {
+                // Simula o driver preso e o timeout do `AudioHandle`.
+                let (lock, cv) = &*self.gate;
+                let released = cv.wait_timeout_while(lock.lock().unwrap(), Duration::from_millis(60), |r| !*r).unwrap().0;
+                if !*released {
+                    return Err(anyhow::Error::new(OpenTimeout));
+                }
+            }
+            let (opened, _feeder) = synthetic_source(self.id, "falso", 48_000, 1);
+            Ok(opened)
+        }
+        fn close(&self, _id: usize) {}
+        fn list(&self) -> Result<Vec<ListEntry>> {
+            Ok(vec![])
+        }
+        fn retire(&self) {
+            self.retired.store(true, Ordering::SeqCst);
+        }
+        fn finished(&self) -> bool {
+            self.finished.load(Ordering::SeqCst)
+        }
+    }
+
+    type Gate = Arc<(Mutex<bool>, std::sync::Condvar)>;
+    type Made = Arc<Mutex<Vec<(usize, Arc<AtomicBool>)>>>;
+
+    /// Supervisor cujos `hangs` primeiros workers prendem na abertura.
+    fn supervisor(hangs: usize) -> (Supervisor<Fake>, Made, Gate) {
+        let made: Made = Default::default();
+        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let (m, g) = (made.clone(), gate.clone());
+        let sup = Supervisor::new(move |first_id| {
+            let finished = Arc::new(AtomicBool::new(false));
+            let mut made = m.lock().unwrap();
+            let hang = made.len() < hangs;
+            made.push((first_id, finished.clone()));
+            Fake { id: first_id, hang, gate: g.clone(), finished, retired: AtomicBool::new(false), opens: AtomicUsize::new(0) }
+        });
+        (sup, made, gate)
+    }
+
+    #[test]
+    fn abertura_presa_abandona_a_thread_e_a_proxima_usa_outra() {
+        let (sup, made, _gate) = supervisor(1);
+        let erro = sup.open(Kind::Mic, None).err().expect("a primeira abertura prende");
+        assert!(erro.downcast_ref::<OpenTimeout>().is_some());
+        assert_eq!(sup.abandoned(), 1);
+        // A seguinte não falha com "pendente": roda numa thread nova, com ids que não colidem.
+        let opened = sup.open(Kind::Mic, None).expect("segunda abertura");
+        assert_eq!(made.lock().unwrap().len(), 2);
+        assert_eq!(opened.id, ID_STRIDE);
+        // Terminando a thread presa (o driver voltou), ela deixa de contar.
+        made.lock().unwrap()[0].1.store(true, Ordering::SeqCst);
+        assert_eq!(sup.abandoned(), 0);
+    }
+
+    #[test]
+    fn thread_abandonada_e_aposentada_mas_nunca_morta() {
+        let (sup, _made, _gate) = supervisor(1);
+        let _ = sup.open(Kind::Mic, None);
+        let pool = sup.pool();
+        assert!(pool.abandoned[0].retired.load(Ordering::SeqCst));
+        assert!(pool.current.is_none());
+    }
+
+    #[test]
+    fn limite_de_threads_abandonadas_recusa_com_mensagem_clara() {
+        let (sup, made, _gate) = supervisor(MAX_ABANDONED);
+        for _ in 0..MAX_ABANDONED {
+            assert!(sup.open(Kind::Mic, None).is_err());
+        }
+        assert_eq!(sup.abandoned(), MAX_ABANDONED);
+        let erro = sup.open(Kind::Mic, None).err().unwrap().to_string();
+        assert!(erro.contains("travou"), "{erro}");
+        // Recusou sem criar mais uma thread.
+        assert_eq!(made.lock().unwrap().len(), MAX_ABANDONED);
+        // Quando uma das presas termina, volta a abrir.
+        made.lock().unwrap()[0].1.store(true, Ordering::SeqCst);
+        assert!(sup.open(Kind::Mic, None).is_ok());
+    }
+
+    #[test]
+    fn erro_comum_de_abertura_nao_abandona_a_thread() {
+        let (sup, made, _gate) = supervisor(0);
+        sup.open(Kind::Mic, None).unwrap();
+        sup.open(Kind::Mic, None).unwrap();
+        assert_eq!(made.lock().unwrap().len(), 1);
+        assert_eq!(sup.abandoned(), 0);
+    }
 
     #[test]
     fn device_match_is_case_insensitive_on_id_and_name() {
