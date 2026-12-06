@@ -20,6 +20,8 @@ pub enum Reply {
     Body { body: Vec<u8>, content_length: bool, chunks: usize, pause: Duration },
     /// Só o status (ex.: 503).
     Status(u16),
+    /// 302 para outro endereço.
+    Redirect(String),
     /// Manda o começo do corpo e trava (para testar o cancelamento).
     Hang { announced: usize, partial: Vec<u8> },
 }
@@ -83,6 +85,14 @@ fn handle(mut stream: TcpStream, route: &dyn Fn(&str) -> Reply, log: &Mutex<Vec<
 
 fn respond(stream: &mut TcpStream, reply: Reply) -> std::io::Result<()> {
     match reply {
+        Reply::Redirect(location) => {
+            write!(stream, "HTTP/1.1 302 Found
+Location: {location}
+Content-Length: 0
+Connection: close
+
+")
+        }
         Reply::Status(code) => {
             write!(stream, "HTTP/1.1 {code} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         }

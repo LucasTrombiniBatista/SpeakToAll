@@ -190,6 +190,15 @@ pub fn run() {
                         let _ = handle.emit("jobs:update", payload);
                     })
                 },
+                // Os plugins veem o texto final de importações e reuniões, como no Electron. A fila roda
+                // numa thread própria, então esperar o gerenciador aqui não prende o runtime.
+                {
+                    let handle = app.handle().clone();
+                    Arc::new(move |text, context| match handle.try_state::<Arc<plugins::host::PluginHost>>() {
+                        Some(plugins) => tauri::async_runtime::block_on(plugins.process_text(text, context)),
+                        None => text,
+                    })
+                },
             ));
             // Captura de áudio em Rust: os dispositivos só são abertos quando uma gravação começa.
             app.manage(Arc::new(AudioService::system(data_dir.join("tmp"))));

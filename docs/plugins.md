@@ -106,7 +106,7 @@ O catálogo fica em `pluginCatalogUrl`, por padrão `https://raw.githubuserconte
 
 ## Segurança
 
-O código roda numa janela do app, separada da interface, com uma capability própria: ela só enxerga os comandos da API de plugins (`plugin_*`: dados do próprio plugin, notas, configurações seguras, aviso) e **não escuta nenhum evento** do app, então não vê configurações como a chave da IA nem chama os comandos da interface. Isso é mais restrito que a API 1 (que tinha o acesso total do Node), mas **não é uma sandbox entre plugins**: todos compartilham a mesma janela e o mesmo JavaScript, e um plugin pode usar `fetch` para qualquer endereço. As defesas continuam sendo a revisão do catálogo, o aviso de permissões antes de instalar, o kill switch e o Modo restrito. Os textos vindos de manifests e do catálogo são renderizados com `textContent`.
+O código roda numa janela do app, separada da interface, com uma capability própria: ela só enxerga os comandos da API de plugins (`plugin_*`: dados do próprio plugin, notas, configurações seguras, aviso) e **não escuta nenhum evento** do app, então não vê configurações como a chave da IA nem chama os comandos da interface. Isso é mais restrito que a API 1 (que tinha o acesso total do Node), e cada plugin roda no **próprio `<iframe sandbox="allow-scripts">`** (origem opaca, sem `__TAURI__`): ele não enxerga a página host nem outros plugins e só fala com o app por `postMessage`; quem chama o IPC é a página host, sempre com o id do iframe de origem. A janela também não navega para outro endereço nem abre janelas. Isso **não é uma sandbox de rede**: um plugin pode usar `fetch` para qualquer endereço, e como a origem do iframe é opaca (`Origin: null`), servidores sem CORS aberto (`Access-Control-Allow-Origin: *`) respondem ao navegador mas ele não entrega a resposta ao plugin; APIs públicas típicas (com CORS aberto) funcionam. O `processText` das importações e reuniões também passa pelos plugins, como no Electron; uma cadeia de plugins tem no máximo 3 s (2 s por plugin). As defesas continuam sendo a revisão do catálogo, o aviso de permissões antes de instalar, o kill switch e o Modo restrito. Os textos vindos de manifests e do catálogo são renderizados com `textContent`.
 
 ## Exemplo
 
@@ -135,5 +135,4 @@ O app Electron (versões até a 0.1.12) continua com a API 1; um plugin pode ser
 - Repositório do catálogo com uma GitHub Action que valide os PRs (manifest válido, id único e igual ao do catálogo, release com os arquivos).
 - Checksums dos arquivos no catálogo.
 - `styles.css` e pontos de extensão de interface.
-- Um webview por plugin (ou `Worker`), para isolar plugins entre si e aplicar as permissões de verdade.
-- Passar o texto das importações e reuniões pelos plugins no Tauri (hoje só o ditado passa).
+- Permissões por plugin aplicadas de verdade (hoje o isolamento é de contexto, não de rede).

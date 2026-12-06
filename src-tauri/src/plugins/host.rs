@@ -21,7 +21,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, Weak,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{json, Value};
@@ -37,6 +37,7 @@ pub const EVENTS: [&str; 4] = ["dictation:state", "dictation:text", "note:create
 
 /// Rodadas extras de carga depois de a janela ser recriada por um plugin travado.
 const MAX_RECOVERY_PASSES: usize = 4;
+const RESTARTED: &str = "a janela dos plugins foi reiniciada";
 const BLOCKED: &str = "bloqueado pelo catálogo";
 const FAULTY: &str = "travou a janela dos plugins (laço infinito?): fica desativado até ser ativado de novo";
 
@@ -49,6 +50,8 @@ const MAX_DATA_BYTES: usize = 5 * 1024 * 1024;
 pub struct Timeouts {
     /// Cada plugin no `processText`.
     pub process: Duration,
+    /// A cadeia inteira do `processText` (o ditado não espera mais que isso, mesmo com vários plugins lentos).
+    pub process_total: Duration,
     /// O `onload` do plugin.
     pub load: Duration,
     /// Um comando acionado pelo usuário.
@@ -61,7 +64,7 @@ pub struct Timeouts {
 
 impl Default for Timeouts {
     fn default() -> Self {
-        Timeouts { process: Duration::from_secs(2), load: Duration::from_secs(10), command: Duration::from_secs(60), page: Duration::from_secs(20), ping: Duration::from_secs(1) }
+        Timeouts { process: Duration::from_secs(2), process_total: Duration::from_secs(3), load: Duration::from_secs(10), command: Duration::from_secs(60), page: Duration::from_secs(20), ping: Duration::from_secs(1) }
     }
 }
 
@@ -120,6 +123,13 @@ pub struct PluginHost {
     next_request: AtomicU64,
     /// Quantas vezes a janela foi recriada por ter travado.
     restarts: AtomicU64,
+    /// Muda a cada vez que a janela é recriada ou recarregada: quem mandou um pedido guarda o número
+    /// e, se ele mudou, sabe que a janela que não respondeu já não existe.
+    generation: AtomicU64,
+    /// Uma recuperação por vez (a culpa de uma travada não pode cair em quem esperava na fila).
+    recovering: tokio::sync::Mutex<()>,
+    /// Um recarregamento por vez.
+    reloading: tokio::sync::Mutex<()>,
     /// A página dos plugins carregou e escuta as mensagens.
     ready: watch::Sender<bool>,
 }
@@ -140,6 +150,9 @@ impl PluginHost {
             pending: Mutex::new(HashMap::new()),
             next_request: AtomicU64::new(1),
             restarts: AtomicU64::new(0),
+            generation: AtomicU64::new(0),
+            recovering: tokio::sync::Mutex::new(()),
+            reloading: tokio::sync::Mutex::new(()),
             ready: watch::channel(false).0,
         })
     }
@@ -264,10 +277,20 @@ impl PluginHost {
             entry.loaded
         };
         self.changed();
-        // Desativado enquanto carregava: descarrega de novo, para o estado seguir a configuração.
-        if loaded && !self.enabled_ids().iter().any(|enabled| enabled == id) {
-            self.unload(id);
-            return false;
+        // Desativado ou bloqueado (kill switch) enquanto carregava: descarrega de novo, para o estado
+        // seguir a configuração e o catálogo.
+        if loaded {
+            let blocked = lock(&self.state).blocked.contains(id);
+            if blocked || !self.enabled_ids().iter().any(|enabled| enabled == id) {
+                self.unload(id);
+                if blocked {
+                    if let Some(entry) = lock(&self.state).entries.get_mut(id) {
+                        entry.error = Some(BLOCKED.into());
+                    }
+                    self.changed();
+                }
+                return false;
+            }
         }
         loaded
     }
@@ -280,14 +303,20 @@ impl PluginHost {
         }
         let code = fs::read_to_string(&file).map_err(|error| format!("não foi possível ler main.js: {error}"))?;
         self.wait_ready().await?;
+        let generation = self.generation.load(Ordering::SeqCst);
         let reply = self.request("load", json!({ "pluginId": id, "manifest": manifest, "code": code, "appVersion": self.app_version }), self.timeouts.load).await;
         match reply {
             Ok(value) => Ok((parse_commands(value.get("commands")), value.get("processors").and_then(Value::as_u64).unwrap_or(0) as usize)),
             Err(failure) => {
                 // O `onload` pode ter deixado algo pela metade na página.
                 self.send_unload(id);
-                if failure.timed_out() && self.recover(id).await {
-                    return Err(FAULTY.into());
+                if failure.timed_out() {
+                    match self.recover(id, generation).await {
+                        Recovery::Alive => {}
+                        Recovery::Restarted => return Err(FAULTY.into()),
+                        // Outra recuperação já trocou a janela: este plugin não é culpado, só perdeu a carga.
+                        Recovery::AlreadyRestarted => return Err(RESTARTED.into()),
+                    }
                 }
                 Err(failure.into_message())
             }
@@ -357,6 +386,7 @@ impl PluginHost {
     /// Descarrega tudo e carrega de novo (após instalar/atualizar ou trocar o modo restrito).
     /// Se a página parou de responder, a janela é recriada.
     pub async fn reload(&self) -> Vec<Value> {
+        let _one_at_a_time = self.reloading.lock().await;
         if lock(&self.state).stuck {
             self.close_page();
         }
@@ -382,6 +412,7 @@ impl PluginHost {
     }
 
     fn reset_page_state(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         let mut state = lock(&self.state);
         state.stuck = false;
         for entry in state.entries.values_mut() {
@@ -461,8 +492,12 @@ impl PluginHost {
             state.entries.iter().filter(|(_, entry)| entry.loaded && entry.processors > 0).map(|(id, _)| id.clone()).collect()
         };
         let mut out = text;
+        let started = Instant::now();
         for id in ids {
-            match self.request("process", json!({ "pluginId": id, "text": out, "ctx": ctx }), self.timeouts.process).await {
+            // Além do prazo de cada plugin, a cadeia toda tem um orçamento: o que sobrar fica para o próximo ditado.
+            let Some(remaining) = self.timeouts.process_total.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else { break };
+            let generation = self.generation.load(Ordering::SeqCst);
+            match self.request("process", json!({ "pluginId": id, "text": out, "ctx": ctx }), self.timeouts.process.min(remaining)).await {
                 Ok(value) => {
                     if let Some(text) = value.get("text").and_then(Value::as_str) {
                         out = text.to_string();
@@ -472,9 +507,15 @@ impl PluginHost {
                     let timed_out = failure.timed_out();
                     self.fail(&id, &failure.into_message());
                     // Página presa: recriada em segundo plano; os plugins que faltam ficam para o próximo ditado.
-                    if timed_out && self.recover(&id).await {
-                        self.reload_later();
-                        break;
+                    if timed_out {
+                        match self.recover(&id, generation).await {
+                            Recovery::Alive => {}
+                            Recovery::Restarted => {
+                                self.reload_later();
+                                break;
+                            }
+                            Recovery::AlreadyRestarted => break,
+                        }
                     }
                 }
             }
@@ -483,24 +524,30 @@ impl PluginHost {
     }
 
     /// Um pedido ao plugin `culprit` ficou sem resposta. Se a página também não responde a um `ping`,
-    /// ela está presa num laço do plugin (nada de JavaScript roda enquanto isso): a janela é recriada,
-    /// e o plugin fica de fora. `true` se a janela foi recriada (quem chamou recarrega os outros).
-    async fn recover(&self, culprit: &str) -> bool {
+    /// ela está presa num laço de algum plugin (nada de JavaScript roda enquanto isso): a janela é
+    /// recriada e o plugin fica de fora.
+    ///
+    /// A culpa é **heurística**: a página é uma só e os plugins rodam um de cada vez, então quem estava
+    /// esperando resposta quando ela travou parece culpado. Por isso as recuperações são serializadas e
+    /// `generation` (a geração da janela quando o pedido saiu) evita culpar quem só esperava numa janela
+    /// que outra recuperação já recriou.
+    async fn recover(&self, culprit: &str, generation: u64) -> Recovery {
+        let _one_at_a_time = self.recovering.lock().await;
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return Recovery::AlreadyRestarted;
+        }
         if self.request("ping", json!({}), self.timeouts.ping).await.is_ok() {
-            return false;
+            return Recovery::Alive;
         }
         eprintln!("[plugins] a janela dos plugins parou de responder; recriando e deixando {culprit} de fora");
-        {
-            let mut state = lock(&self.state);
-            state.faulty.insert(culprit.to_string());
-        }
+        lock(&self.state).faulty.insert(culprit.to_string());
         self.close_page();
         if let Some(entry) = lock(&self.state).entries.get_mut(culprit) {
             entry.error = Some(FAULTY.into());
         }
         self.restarts.fetch_add(1, Ordering::SeqCst);
         self.changed();
-        true
+        Recovery::Restarted
     }
 
     /// Recarrega os plugins ativos em segundo plano (depois de a janela ser recriada).
@@ -529,15 +576,22 @@ impl PluginHost {
         if !exists {
             return Err("comando não encontrado".into());
         }
+        let generation = self.generation.load(Ordering::SeqCst);
         match self.request("run-command", json!({ "pluginId": plugin_id, "commandId": command_id }), self.timeouts.command).await {
             Ok(_) => Ok(()),
             Err(failure) => {
                 let timed_out = failure.timed_out();
                 let message = failure.into_message();
                 self.fail(plugin_id, &message);
-                if timed_out && self.recover(plugin_id).await {
-                    self.reload_later();
-                    return Err(FAULTY.into());
+                if timed_out {
+                    match self.recover(plugin_id, generation).await {
+                        Recovery::Alive => {}
+                        Recovery::Restarted => {
+                            self.reload_later();
+                            return Err(FAULTY.into());
+                        }
+                        Recovery::AlreadyRestarted => return Err(RESTARTED.into()),
+                    }
                 }
                 Err(message)
             }
@@ -687,6 +741,17 @@ fn parse_commands(value: Option<&Value>) -> Vec<(String, String)> {
             Some((id, name))
         })
         .collect()
+}
+
+/// O que a recuperação de uma janela sem resposta fez.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Recovery {
+    /// A página respondeu ao ping: era só um plugin lento.
+    Alive,
+    /// A página estava presa: foi recriada e o culpado ficou de fora.
+    Restarted,
+    /// Outra recuperação já recriou a janela depois que este pedido saiu: ninguém é culpado aqui.
+    AlreadyRestarted,
 }
 
 /// Por que um pedido à página falhou.

@@ -376,3 +376,38 @@ async fn arquivo_baixado_grande_demais_e_recusado() {
     assert!(h.store.install("meu-plugin").await.unwrap_err().contains("grande demais"));
     assert!(!h.plugin_dir("meu-plugin").exists());
 }
+
+/* ---------- origem dos downloads ---------- */
+
+#[tokio::test]
+async fn download_so_de_github_https_ou_da_origem_da_api() {
+    let h = harness();
+    h.publish("meu-plugin", &manifest("meu-plugin"), "x");
+    for bad in ["http://github.com/a/b/main.js", "https://exemplo.com/main.js", "https://github.com.evil.example/main.js", "file:///C:/main.js", "não é url"] {
+        let base = h.fake.url();
+        h.route("/repos/autor/meu-plugin/releases/latest", Reply::json(&json!({ "assets": [
+            { "name": "manifest.json", "browser_download_url": format!("{base}/dl/autor/meu-plugin/manifest.json") },
+            { "name": "main.js", "browser_download_url": bad },
+        ] }).to_string()));
+        let error = h.store.install("meu-plugin").await.unwrap_err();
+        assert!(error.contains("recusado") || error.contains("inválido"), "{bad}: {error}");
+        assert!(!h.plugin_dir("meu-plugin").exists());
+    }
+}
+
+#[tokio::test]
+async fn redirecionamento_para_fora_do_github_e_recusado() {
+    let h = harness();
+    h.publish("meu-plugin", &manifest("meu-plugin"), "x");
+    // Outro servidor (outra porta = outra origem) que serviria um main.js diferente.
+    let other = serve(|_| Reply::file(b"// do atacante", true));
+    h.route("/dl/autor/meu-plugin/main.js", Reply::Redirect(format!("{}/main.js", other.url())));
+    assert!(h.store.install("meu-plugin").await.is_err());
+    assert_eq!(other.hits.lock().unwrap().len(), 0, "o destino nem foi acessado");
+    assert!(!h.plugin_dir("meu-plugin").exists());
+    // Redirecionar dentro da própria origem da API continua valendo.
+    h.route("/dl/autor/meu-plugin/main.js", Reply::Redirect("/dl/autor/meu-plugin/main-real.js".into()));
+    h.route("/dl/autor/meu-plugin/main-real.js", Reply::file(b"// real", true));
+    h.store.install("meu-plugin").await.unwrap();
+    assert_eq!(fs::read_to_string(h.plugin_dir("meu-plugin").join("main.js")).unwrap(), "// real");
+}

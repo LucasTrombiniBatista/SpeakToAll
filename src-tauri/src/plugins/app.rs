@@ -11,7 +11,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
 
 use super::{
     host::{Env, PluginHost, Timeouts},
@@ -56,6 +56,10 @@ impl<R: Runtime> Env for AppEnv<R> {
             .skip_taskbar(true)
             .focusable(false)
             .additional_browser_args(windows::BROWSER_ARGS)
+            // Código de plugin não pode levar a janela (que tem acesso aos comandos de plugin) para outro
+            // endereço nem abrir janelas novas.
+            .on_navigation(allowed_navigation)
+            .on_new_window(|_url, _features| NewWindowResponse::Deny)
             .build();
         if let Err(error) = built {
             eprintln!("[plugins] não foi possível criar a janela dos plugins: {error}");
@@ -90,6 +94,16 @@ impl<R: Runtime> Env for AppEnv<R> {
     }
 }
 
+/// A janela dos plugins só pode estar na própria página do host: nenhum outro endereço, nem do app.
+fn allowed_navigation(url: &Url) -> bool {
+    let app_origin = match url.scheme() {
+        "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        "tauri" => url.host_str() == Some("localhost"),
+        _ => false,
+    };
+    app_origin && url.path() == "/plugins/plugin-host.html"
+}
+
 /// Cria o gerenciador e a loja e os guarda no estado do app. Lê as pastas, mas só abre a janela
 /// dos plugins quando há algo para carregar (`start`).
 pub fn init<R: Runtime>(app: &AppHandle<R>, data_dir: &Path) {
@@ -112,7 +126,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
 /// de exemplo sem microfone, roda o comando dele e mostra o submenu da bandeja. Não existe no release.
 #[cfg(debug_assertions)]
 pub fn selftest<R: Runtime>(app: &AppHandle<R>) {
-    let Some(id) = std::env::var("SPEAKTOALL_PLUGINS_SELFTEST").ok().filter(|id| !id.is_empty()) else { return };
+    let Some(ids) = std::env::var("SPEAKTOALL_PLUGINS_SELFTEST").ok().filter(|id| !id.is_empty()) else { return };
+    // O primeiro id é o do plugin de exemplo (com o comando); os demais só são instalados e ativados.
+    let mut ids = ids.split(',').map(str::to_string).collect::<Vec<_>>();
+    let id = ids.remove(0);
     let (Some(host), Some(store)) = (app.try_state::<Arc<PluginHost>>().map(|h| h.inner().clone()), app.try_state::<Arc<Store>>().map(|s| s.inner().clone())) else { return };
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -121,6 +138,10 @@ pub fn selftest<R: Runtime>(app: &AppHandle<R>) {
         eprintln!("[selftest] catálogo: {:?}", store.fetch_catalog().await.map(|c| c["plugins"].as_array().map_or(0, Vec::len)));
         eprintln!("[selftest] instalar {id}: {:?}", store.install(&id).await.map(|m| m["version"].clone()));
         eprintln!("[selftest] ativar: {:?}", host.enable(&id).await.map(|list| list.len()));
+        for extra in &ids {
+            eprintln!("[selftest] instalar {extra}: {:?}", store.install(extra).await.map(|m| m["version"].clone()));
+            eprintln!("[selftest] ativar {extra}: {:?}", host.enable(extra).await.map(|list| list.len()));
+        }
         for text in ["olá mundo. isto é um teste", "outra frase sem pontuação"] {
             let started = std::time::Instant::now();
             let out = host.process_text(text.to_string(), json!({ "source": "dictation", "language": "pt" })).await;
@@ -145,5 +166,33 @@ pub fn run_command_detached<R: Runtime>(app: &AppHandle<R>, plugin_id: String, c
             // O erro já ficou registrado no plugin (aba Plugins).
             let _ = host.run_command(&plugin_id, &command_id).await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn allowed(url: &str) -> bool {
+        allowed_navigation(&Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn so_a_pagina_do_host_e_permitida() {
+        assert!(allowed("http://tauri.localhost/plugins/plugin-host.html"));
+        assert!(allowed("tauri://localhost/plugins/plugin-host.html"));
+        assert!(allowed("https://tauri.localhost/plugins/plugin-host.html"));
+        for bad in [
+            "http://tauri.localhost/main/index.html",
+            "http://tauri.localhost/plugins/plugin-host.html/../../main/index.html",
+            "https://exemplo.com/plugins/plugin-host.html",
+            "http://tauri.localhost.evil.example/plugins/plugin-host.html",
+            "file:///C:/plugin-host.html",
+            "data:text/html,oi",
+            "javascript:alert(1)",
+            "about:blank",
+        ] {
+            assert!(!allowed(bad), "{bad}");
+        }
     }
 }

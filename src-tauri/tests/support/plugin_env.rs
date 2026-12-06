@@ -157,7 +157,7 @@ pub fn write_plugin(dir: &std::path::Path, id: &str, manifest: &Value, code: &st
 }
 
 pub fn timeouts() -> Timeouts {
-    Timeouts { process: Duration::from_millis(300), load: Duration::from_millis(500), command: Duration::from_millis(500), page: Duration::from_secs(2), ping: Duration::from_millis(150) }
+    Timeouts { process: Duration::from_millis(300), process_total: Duration::from_millis(800), load: Duration::from_millis(500), command: Duration::from_millis(500), page: Duration::from_secs(2), ping: Duration::from_millis(150) }
 }
 
 /// Pasta de dados com os plugins pedidos (todos válidos e da API 2) e o gerenciador já com o scan feito.

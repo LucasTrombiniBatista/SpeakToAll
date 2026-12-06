@@ -30,6 +30,12 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// Limite de cada arquivo baixado e de cada arquivo extraído do zip.
 const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: usize = 64;
+const MAX_REDIRECTS: usize = 5;
+
+/// Hosts do GitHub onde ficam as releases e o CDN delas.
+fn is_github_host(host: &str) -> bool {
+    ["github.com", "githubusercontent.com"].iter().any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
 
 fn repo_regex() -> &'static Regex {
     static REPO_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
@@ -99,6 +105,8 @@ pub struct Store {
     host: Arc<PluginHost>,
     http: reqwest::Client,
     api_base: String,
+    /// Origem de `api_base` (`esquema://host:porta`): é a única fora do GitHub que aceita downloads e redirecionamentos.
+    api_origin: String,
     cache_file: PathBuf,
     catalog: Mutex<Option<Catalog>>,
     /// Uma instalação, atualização ou remoção por vez.
@@ -107,11 +115,28 @@ pub struct Store {
 
 impl Store {
     pub fn new(host: Arc<PluginHost>, base_dir: &Path, api_base: &str) -> Store {
-        let http = reqwest::Client::builder().timeout(TIMEOUT).user_agent("SpeakToAll").build().expect("cliente HTTP");
+        let api_origin = reqwest::Url::parse(api_base).map(|url| url.origin().ascii_serialization()).unwrap_or_default();
+        // Redirecionamentos só para o GitHub (e seus domínios de download), para a origem da API ou
+        // para o mesmo host do pedido anterior; sempre por https, exceto na origem da API (testes).
+        let redirect_origin = api_origin.clone();
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            let url = attempt.url();
+            let same_host = attempt.previous().last().is_some_and(|previous| previous.host_str() == url.host_str() && url.scheme() == "https");
+            let allowed = (url.scheme() == "https" && url.host_str().is_some_and(is_github_host)) || url.origin().ascii_serialization() == redirect_origin || same_host;
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("redirecionamentos demais")
+            } else if allowed {
+                attempt.follow()
+            } else {
+                attempt.error("redirecionamento para fora do GitHub recusado")
+            }
+        });
+        let http = reqwest::Client::builder().timeout(TIMEOUT).user_agent("SpeakToAll").redirect(policy).build().expect("cliente HTTP");
         let store = Store {
             host,
             http,
             api_base: api_base.trim_end_matches('/').to_string(),
+            api_origin,
             cache_file: base_dir.join(CACHE_FILE),
             catalog: Mutex::new(None),
             busy: tokio::sync::Mutex::new(()),
@@ -147,7 +172,19 @@ impl Store {
         response.json().await.map_err(|error| HttpError { status: None, message: format!("{url}: {error}") })
     }
 
+    /// Downloads de assets: só `https://github.com/...` (que redireciona para o CDN do GitHub) ou a origem da API configurada.
+    fn check_asset_url(&self, url: &str) -> Result<(), String> {
+        let parsed = reqwest::Url::parse(url).map_err(|_| format!("endereço de download inválido: {url}"))?;
+        let github = parsed.scheme() == "https" && parsed.host_str() == Some("github.com");
+        if github || parsed.origin().ascii_serialization() == self.api_origin {
+            Ok(())
+        } else {
+            Err(format!("endereço de download recusado (só https://github.com): {url}"))
+        }
+    }
+
     async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
+        self.check_asset_url(url)?;
         let mut response = self.http.get(url).send().await.map_err(|error| format!("{url}: {error}"))?;
         if !response.status().is_success() {
             return Err(format!("HTTP {} ao baixar {url}", response.status().as_u16()));

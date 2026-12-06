@@ -552,3 +552,71 @@ async fn plugin_pode_ler_seus_dados_no_onload_mesmo_com_a_pagina_acabando_de_abr
     enabling.await.unwrap().unwrap();
     assert_eq!(entry(&setup.host.list(), "um")["loaded"], true);
 }
+
+#[tokio::test]
+async fn cadeia_do_process_text_tem_orcamento_total() {
+    // Três plugins lentos de 300 ms cada, mas a cadeia toda só tem 800 ms: o terceiro nem é chamado.
+    let setup = setup(&["a-lento", "b-lento", "c-lento", "d-lento"]);
+    setup.env.respond_with(|message| match message["type"].as_str().unwrap() {
+        "load" => Behavior::Reply(Ok(json!({ "commands": [], "processors": 1 }))),
+        "ping" => Behavior::Reply(Ok(Value::Null)),
+        _ => Behavior::Silent,
+    });
+    setup.env.enable_in_settings(&["a-lento", "b-lento", "c-lento", "d-lento"]);
+    setup.host.load_enabled().await;
+    let started = Instant::now();
+    assert_eq!(setup.host.process_text("x".into(), json!({})).await, "x");
+    assert!(started.elapsed() < Duration::from_millis(1200), "levou {:?}", started.elapsed());
+    assert!(setup.env.sent_of("process").len() < 4);
+}
+
+#[tokio::test]
+async fn kill_switch_durante_a_carga_descarrega_o_plugin_no_fim() {
+    let setup = setup(&["um"]);
+    setup.env.respond_with(|message| match message["type"].as_str().unwrap() {
+        "load" => Behavior::After(Duration::from_millis(250), Ok(json!({ "commands": [], "processors": 0 }))),
+        _ => Behavior::Reply(Ok(Value::Null)),
+    });
+    let enabling = tokio::spawn({
+        let host = setup.host.clone();
+        async move { host.enable("um").await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // O catálogo chega com o plugin bloqueado enquanto ele ainda carrega.
+    setup.host.set_blocked(&["um".to_string()]);
+    enabling.await.unwrap().unwrap();
+    let item = entry(&setup.host.list(), "um");
+    assert_eq!(item["loaded"], false);
+    assert_eq!(item["error"], "bloqueado pelo catálogo");
+    assert_eq!(setup.env.sent_of("unload").len(), 1);
+}
+
+#[tokio::test]
+async fn recuperacoes_simultaneas_nao_culpam_quem_so_esperava() {
+    // Dois plugins esperando resposta quando a página trava: só uma recuperação recria a janela
+    // e só um plugin é culpado; o outro volta na janela nova sem a marca de "travou".
+    let setup = setup(&["a-laco", "b-vitima"]);
+    let closes = setup.env.closes.clone();
+    setup.env.respond_with(move |message| {
+        let frozen = closes.load(Ordering::SeqCst) == 0;
+        match message["type"].as_str().unwrap() {
+            "load" => Behavior::Reply(Ok(json!({ "commands": [{ "id": "c", "name": "C" }], "processors": 0 }))),
+            "ping" if frozen => Behavior::Silent,
+            "ping" => Behavior::Reply(Ok(Value::Null)),
+            _ if frozen => Behavior::Silent,
+            _ => Behavior::Reply(Ok(Value::Null)),
+        }
+    });
+    setup.env.enable_in_settings(&["a-laco", "b-vitima"]);
+    setup.host.load_enabled().await;
+    let (first, second) = tokio::join!(setup.host.run_command("a-laco", "c"), setup.host.run_command("b-vitima", "c"));
+    assert!(first.is_err() && second.is_err());
+    assert_eq!(setup.env.closes.load(Ordering::SeqCst), 1, "uma só janela recriada");
+    eventually("a janela nova receber os plugins", || {
+        let list = setup.host.list();
+        list.iter().filter(|item| item["loaded"] == true).count() == 1
+    })
+    .await;
+    let errors: Vec<bool> = setup.host.list().iter().map(|item| item["error"].as_str().is_some_and(|text| text.contains("travou"))).collect();
+    assert_eq!(errors.iter().filter(|blamed| **blamed).count(), 1, "só um plugin é culpado");
+}

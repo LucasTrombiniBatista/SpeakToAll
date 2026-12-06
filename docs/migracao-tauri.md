@@ -302,7 +302,7 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - [x] `Host::process_text` do ditado chama os plugins; `dictation:state`, `dictation:text`, `note:created` e `settings:changed` chegam aos plugins
 - [x] Exemplo `maiuscula-inicial` na API 2; `plugins.md` com a API v2 e o guia de migração da v1
 - Plugin que trava a página (laço infinito): depois do prazo e de um `ping` sem resposta, a janela é recriada, o plugin fica de fora e os outros recarregam
-- Fora do escopo desta fase: o `processText` das importações e reuniões (`jobs`) ainda não passa pelos plugins no Tauri; o ditado sim
+- O `processText` também vale para importações e reuniões (`jobs`): o texto final passa pelos plugins antes de ser gravado, como no Electron
 - **Validado rodando** (pasta de dados temporária, GitHub falso em `127.0.0.1`): o exemplo instalou pela loja, foi ativado, processou o texto sem microfone, o comando alterou o resultado e entrou no submenu da bandeja (conferido pelo modelo do menu; o clique no menu desenhado do Windows não foi automatizado); a aba Plugins/Loja funcionou pela interface; modo restrito descarrega tudo e volta; plugin com `require(fs)` e plugin da API 1 aparecem com a mensagem; plugin que não responde (2 s) e plugin que lança erro deixam o texto intacto; timers e `registerInterval` rodam normalmente na janela oculta
 - **Pronto quando:** o exemplo instala pela loja, processa o ditado e o comando aparece na bandeja.
 

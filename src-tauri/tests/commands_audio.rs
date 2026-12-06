@@ -70,7 +70,7 @@ fn fixture(saved: Option<&str>, backend: Synthetic) -> Fixture {
         .build(mock_context(noop_assets()))
         .unwrap();
     let notes = Arc::new(Notes::init(&dir.path().join("notes"), Some(&dir.path().join("audio"))));
-    let jobs = Arc::new(Jobs::new(notes.clone(), dir.path().join("tmp"), dir.path().join("audio"), Arc::new(Instant), Arc::new(|_| {})));
+    let jobs = Arc::new(Jobs::new(notes.clone(), dir.path().join("tmp"), dir.path().join("audio"), Arc::new(Instant), Arc::new(|_| {}), Arc::new(|text, _| text)));
     app.manage(Arc::new(AudioService::new(backend.clone() as Arc<dyn Backend>, dir.path().join("tmp"))));
     let allowlist = Arc::new(ImportAllowlist::default());
     listen_drops(app.handle(), allowlist.clone());
