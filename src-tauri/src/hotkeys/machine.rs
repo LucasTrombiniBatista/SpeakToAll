@@ -10,6 +10,9 @@ pub const CAPTURE_TIMEOUT_MS: u64 = 15_000;
 /// Um keydown de tecla ja "pressionada" sem nenhum evento dela ha mais que isso e um novo
 /// aperto (o keyup se perdeu), nao auto-repeat. O maior atraso de repeticao do Windows e 1 s.
 pub const STALE_PRESS_MS: u64 = 1500;
+/// Tecla comum (que não é do atalho nem modificador) "pressionada" há mais que isso sem nenhum evento,
+/// nem de auto-repeat, é um keyup perdido: sem esta poda ela bloquearia o acorde para sempre.
+pub const STUCK_KEY_MS: u64 = 5000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode { Hold, Toggle }
@@ -88,9 +91,10 @@ impl Hotkeys {
         self.abort()
     }
 
-    pub fn set_enabled(&mut self, on: bool) {
+    /// Desligar com uma gravação em andamento emite `Cancel` (senão ela ficaria órfã: o ditado nunca saberia).
+    pub fn set_enabled(&mut self, on: bool) -> Vec<Output> {
         self.enabled = on;
-        if !on { self.reset(); }
+        if on { vec![] } else { self.abort() }
     }
 
     pub fn reset(&mut self) {
@@ -150,6 +154,8 @@ impl Hotkeys {
         // ANTERIORES (o Windows so atualiza o estado depois que o hook devolve), mas nao a tecla
         // deste evento. Por isso a poda roda antes de inserir `k` e so apaga outras teclas.
         if let Some(m) = e.mods { self.prune(m); }
+        let chord = self.keys.clone();
+        self.pressed.retain(|key, last| chord.contains(key) || keys::is_modifier(*key) || e.t_ms.saturating_sub(*last) <= STUCK_KEY_MS);
         self.pressed.insert(k, e.t_ms);
         if !self.enabled { return vec![]; }
         if k == keys::ESCAPE {
@@ -504,7 +510,7 @@ mod tests {
     #[test]
     fn desabilitado_ignora_tudo() {
         let mut t = T::new(&[F9], Mode::Hold, false);
-        t.h.set_enabled(false);
+        let _ = t.h.set_enabled(false);
         t.down(F9); t.up(F9);
         assert!(t.log.is_empty());
     }

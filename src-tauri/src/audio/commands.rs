@@ -4,8 +4,8 @@
 // Contrato (além de `docs/ipc.md`, que só tinha `transcribe:start` e `meeting:done`):
 // - `mic_list` -> `{ devices: [{id, name, default}], selected }`; migra `micDevice` se for um id antigo;
 // - `mic_test_start` / `mic_test_stop`: níveis do mic no onboarding;
-// - `dictation_start` / `dictation_stop` / `dictation_cancel`: o ditado grava e entrega o WAV por caminho
-//   (o ditado com hotkey é da Fase 5);
+// - `dictation_start` / `dictation_stop` / `dictation_cancel`: NÃO são mais comandos do app (Fase 5: o ditado
+//   roda inteiro no Rust, em `dictation/`); as funções ficam só para os testes de áudio pelo IPC;
 // - `meeting_start` / `meeting_stop` / `meeting_cancel`: reunião com som do sistema e mic;
 // - `transcribe_pick_files` / `transcribe_import`: importação por caminho, com o diálogo nativo ou os
 //   caminhos dos arquivos soltos na janela.

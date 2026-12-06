@@ -16,7 +16,7 @@ let silent = false;
 let silentTimer = 0;
 let opts = { sounds: true, micDevice: 'default' };
 // Padrão em português; o main manda os rótulos no idioma da interface com cada comando.
-let labels = { transcribing: 'Transcrevendo…', done: 'Inserido', error: 'Algo deu errado', locked: 'TRAVADO', micUnavailable: 'Microfone indisponível', micSilent: 'Microfone sem sinal. Está em uso por outro app?' };
+let labels = { opening: 'Abrindo microfone…', transcribing: 'Transcrevendo…', done: 'Inserido', error: 'Algo deu errado', locked: 'TRAVADO', micUnavailable: 'Microfone indisponível', micSilent: 'Microfone sem sinal. Está em uso por outro app?' };
 
 // Um AudioContext só, para gravar e para os bipes: criar um por ditado atrasa o início da gravação.
 // Fica suspenso entre ditados para não manter o dispositivo de áudio aberto.
@@ -52,11 +52,11 @@ function setState(state, label = '') {
   $('i-rec').hidden = !rec;
   $('levels').hidden = !rec;
   $('time').hidden = !rec;
-  $('i-spin').hidden = state !== 'transcribing';
+  $('i-spin').hidden = state !== 'transcribing' && state !== 'opening';
   $('i-ok').hidden = state !== 'done';
   $('i-err').hidden = state !== 'error';
   $('label').hidden = rec;
-  $('label').textContent = label || { transcribing: labels.transcribing, done: labels.done, error: labels.error }[state] || '';
+  $('label').textContent = label || { opening: labels.opening, transcribing: labels.transcribing, done: labels.done, error: labels.error }[state] || '';
   if (!rec) $('lock').hidden = true;
   if (state === 'done' || state === 'error') hideTimer = setTimeout(hide, state === 'done' ? 1000 : 2400);
 }
@@ -167,6 +167,8 @@ function startTauri(cmd) {
   clearInterval(previewTimer);
   cancelAnimationFrame(raf);
   levels = [];
+  // O microfone ainda está abrindo (pode levar segundos): só o aviso, sem bipe nem onda.
+  if (cmd.opening) return setState('opening');
   setState('recording');
   beep(880);
   t0 = performance.now();
@@ -182,7 +184,7 @@ function onTauriCommand(cmd) {
   if (cmd.labels) { labels = cmd.labels; $('lock').textContent = labels.locked; }
   if (cmd.type !== 'start') clearInterval(previewTimer);
   switch (cmd.type) {
-    case 'start': return startTauri(cmd);
+    case 'start': case 'recording': return startTauri(cmd);
     case 'stop': cancelAnimationFrame(raf); beep(660); return;
     case 'cancel': cancelAnimationFrame(raf); return hide();
     case 'lock': $('lock').hidden = false; return;

@@ -88,8 +88,9 @@ impl HotkeyService {
         lock(&self.machine).label()
     }
 
+    /// Desligar durante um ditado o cancela (o evento `Cancel` chega a quem escuta o atalho).
     pub fn set_enabled(&self, enabled: bool) {
-        lock(&self.machine).set_enabled(enabled);
+        self.with_machine(|machine| ((), machine.set_enabled(enabled)));
     }
 
     /// Volta a `idle` sem avisar ninguém (o ditado terminou ou foi recusado).
@@ -330,6 +331,34 @@ mod tests {
         assert_eq!(taken(&events), vec![Event::Start, Event::Cancel]);
         // Depois do resync um novo aperto começa de novo (nada ficou "preso").
         press(&service, F9, 100);
+        assert_eq!(taken(&events), vec![Event::Start]);
+    }
+
+    #[test]
+    fn desligar_o_atalho_durante_o_ditado_cancela() {
+        let (service, events) = service();
+        press(&service, F9, 0);
+        release(&service, F9, 100);
+        assert_eq!(taken(&events), vec![Event::Start, Event::Lock]);
+        service.set_enabled(false);
+        assert_eq!(taken(&events), vec![Event::Cancel]);
+        // Desligado, apertar não começa nada; religar volta ao normal. Parado, desligar não emite nada.
+        press(&service, F9, 900);
+        assert_eq!(taken(&events), vec![]);
+        release(&service, F9, 1000);
+        service.set_enabled(true);
+        service.set_enabled(false);
+        assert_eq!(taken(&events), vec![]);
+    }
+
+    #[test]
+    fn tecla_comum_esquecida_ha_mais_de_5s_nao_bloqueia_o_atalho() {
+        let (service, events) = service();
+        press(&service, 0x1E, 0); // A, cujo keyup se perdeu
+        press(&service, F9, 1000);
+        assert_eq!(taken(&events), vec![]);
+        release(&service, F9, 1100);
+        press(&service, F9, 6500);
         assert_eq!(taken(&events), vec![Event::Start]);
     }
 

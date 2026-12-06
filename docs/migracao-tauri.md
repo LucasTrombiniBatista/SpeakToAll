@@ -286,7 +286,8 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - [x] `dictation/`: máquina igual à do `dictation.js` atrás de um `Host` (testada com fakes), descarte < 350 ms, mic mudo, nota opcional, `dictation:state`. Plugins (`processText`) são a Fase 6: `Host::process_text` hoje devolve o texto como veio
 - [x] `overlay.rs`: janela sem foco (`WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW` por último, subclasse com `WM_DPICHANGED` e `RemoveWindowSubclass`, memória `LOW` quando escondida), barras por `audio:level`, bipes por Web Audio, `overlay:preview`
 - [x] Bandeja completa (Gravar/Parar, ícone de gravação, Verificar atualizações levando à página de Releases até a Fase 7, submenu de plugins vazio até a Fase 6)
-- Todas as janelas passam a usar os mesmos `additional_browser_args` (`windows::BROWSER_ARGS`), com `--autoplay-policy=no-user-gesture-required` para os bipes
+- Todas as janelas, a principal também, passam a usar os mesmos `additional_browser_args` (`windows::BROWSER_ARGS`), com `--autoplay-policy=no-user-gesture-required` para os bipes (o jingle da abertura toca sem clique, como no Electron)
+- Microfone lento: o overlay mostra "Abrindo microfone…" (sem bipe nem onda) até o dispositivo abrir; só então vira gravando (bipe, onda, ícone vermelho). Soltar antes mostra "O microfone demorou, tente de novo"
 - O microfone abre numa thread própria, em ordem: soltar o atalho antes de o driver abrir (6 a 10 s no Intel Smart Sound) espera a abertura, e o ditado é descartado por ser curto
 - **Pendente (validação no hardware):** o teste real (Bloco de Notas em `paste` e `type`, `tapToLock`, Esc, captura do atalho nas Configurações, Chrome/Discord/VS Code, dois monitores com DPI diferente) não foi feito porque o SpeakToAll Electron estava aberto na máquina de testes
 - **Pronto quando:** dá para ditar segurando F9 no Bloco de Notas, no Chrome, no Discord e no VS Code, nos dois modos de injeção, sem roubar o foco.

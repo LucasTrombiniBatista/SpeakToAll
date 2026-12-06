@@ -39,6 +39,8 @@ pub type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
     Idle,
+    /// O atalho foi apertado e o microfone ainda está abrindo (o driver às vezes leva de 6 a 10 s).
+    Opening,
     Recording,
     Transcribing,
 }
@@ -48,6 +50,8 @@ impl State {
     pub fn name(self) -> &'static str {
         match self {
             State::Idle => "idle",
+            // Para a interface ainda não está gravando: o ícone e o estado só mudam quando o microfone abre.
+            State::Opening => "idle",
             State::Recording => "recording",
             State::Transcribing => "transcribing",
         }
@@ -145,6 +149,8 @@ impl Dictation {
 
     pub fn start(self: &Arc<Self>) {
         if self.state() != State::Idle {
+            // O atalho não pode ficar "travado" sem uma gravação por trás.
+            self.host.reset_hotkey();
             return;
         }
         match self.host.engine_state() {
@@ -166,21 +172,37 @@ impl Dictation {
             let mut inner = lock(&self.inner);
             // Outra thread pode ter começado entre a checagem acima e aqui.
             if inner.state != State::Idle {
+                drop(inner);
+                self.host.reset_hotkey();
                 return;
             }
-            inner.state = State::Recording;
+            inner.state = State::Opening;
             inner.session += 1;
             inner.mic_failed = false;
             inner.session
         };
-        self.host.state_changed(State::Recording.name());
-        self.host.overlay(json!({ "type": "start", "sounds": settings["sounds"], "micDevice": settings["micDevice"] }));
+        // A pílula aparece já com "Abrindo microfone…", sem bipe e sem onda.
+        self.host.overlay(json!({ "type": "start", "opening": true, "sounds": settings["sounds"], "micDevice": settings["micDevice"] }));
         let _ = self.audio.send(AudioOp::Open { session });
+    }
+
+    /// O microfone abriu: só agora começa a gravar de verdade (bipe, onda, ícone vermelho).
+    fn mic_opened(&self, session: u64) {
+        let sounds = {
+            let mut inner = lock(&self.inner);
+            if inner.session != session || inner.state != State::Opening {
+                return;
+            }
+            inner.state = State::Recording;
+            self.host.settings()["sounds"].clone()
+        };
+        self.host.overlay(json!({ "type": "recording", "sounds": sounds }));
+        self.host.state_changed(State::Recording.name());
     }
 
     /// O atalho travou (`tapToLock`): o overlay mostra "TRAVADO".
     pub fn lock(&self) {
-        if self.state() == State::Recording {
+        if matches!(self.state(), State::Opening | State::Recording) {
             self.host.overlay(json!({ "type": "lock" }));
         }
     }
@@ -188,6 +210,17 @@ impl Dictation {
     pub fn stop(self: &Arc<Self>) {
         let session = {
             let mut inner = lock(&self.inner);
+            if inner.state == State::Opening {
+                // Soltou antes de o microfone abrir: não há o que transcrever. Avisa e solta o microfone
+                // assim que ele terminar de abrir (a thread de áudio executa o `Discard` depois do `Open`).
+                inner.session += 1;
+                inner.state = State::Idle;
+                drop(inner);
+                self.host.overlay(json!({ "type": "error", "message": self.host.label("overlay.mic-slow") }));
+                let _ = self.audio.send(AudioOp::Discard);
+                self.host.reset_hotkey();
+                return;
+            }
             if inner.state != State::Recording {
                 return;
             }
@@ -241,9 +274,9 @@ impl Dictation {
                 return;
             }
             inner.mic_failed = true;
-            inner.state == State::Recording
+            matches!(inner.state, State::Opening | State::Recording)
         };
-        eprintln!("[ditado] microfone indisponível: {error}");
+        log::warn!("[ditado] microfone indisponível: {error}");
         self.host.overlay(json!({ "type": "error", "message": self.host.label("overlay.mic-unavailable") }));
         if recording {
             self.finish(session);
@@ -255,8 +288,8 @@ impl Dictation {
         let clip = match clip {
             Ok(clip) => clip,
             Err(error) => {
-                if self.is_current(session) {
-                    eprintln!("[ditado] {error}");
+                if self.is_current(session) && !lock(&self.inner).mic_failed {
+                    log::warn!("[ditado] {error}");
                     self.host.overlay(json!({ "type": "error", "message": truncate(&error) }));
                 }
                 return self.finish(session);
@@ -269,8 +302,9 @@ impl Dictation {
         }
         if let Err(error) = outcome {
             // Um cancelamento no meio do caminho já limpou o overlay: o erro não deve reaparecer.
-            if self.is_current(session) {
-                eprintln!("[ditado] {error}");
+            // O erro do microfone, se já está na tela, também não é trocado por outro.
+            if self.is_current(session) && !lock(&self.inner).mic_failed {
+                log::warn!("[ditado] {error}");
                 self.host.overlay(json!({ "type": "error", "message": truncate(&error) }));
             }
         }
@@ -295,7 +329,9 @@ impl Dictation {
 
         let wav = blocking(move || std::fs::read(&path).map_err(|error| error.to_string())).await?;
         let setting = js::text(settings.get("language"));
+        let started = std::time::Instant::now();
         let transcription = self.host.transcribe(wav, setting.clone()).await?;
+        log::debug!("[ditado] transcrição em {} ms", started.elapsed().as_millis());
         if !self.is_current(session) {
             return Ok(());
         }
@@ -312,7 +348,9 @@ impl Dictation {
 
         let host = self.host.clone();
         let (inject_text, mode) = (text.clone(), js::text(settings.get("injectMode")));
+        let started = std::time::Instant::now();
         blocking(move || host.inject(&inject_text, &mode)).await?;
+        log::debug!("[ditado] injeção em {} ms", started.elapsed().as_millis());
         self.host.overlay(json!({ "type": "done" }));
 
         if js::is_truthy(settings.get("saveDictationNotes")) {
@@ -334,9 +372,11 @@ impl Dictation {
 fn run_audio(host: &dyn Host, dictation: &Weak<Dictation>, operation: AudioOp) {
     match operation {
         AudioOp::Open { session } => {
-            if let Err(error) = host.open_mic() {
-                if let Some(dictation) = dictation.upgrade() {
-                    dictation.mic_failed(session, &error);
+            let opened = host.open_mic();
+            if let Some(dictation) = dictation.upgrade() {
+                match opened {
+                    Ok(()) => dictation.mic_opened(session),
+                    Err(error) => dictation.mic_failed(session, &error),
                 }
             }
         }

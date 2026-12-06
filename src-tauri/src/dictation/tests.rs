@@ -169,13 +169,18 @@ fn wait_idle(dictation: &Dictation, fake: &Fake) {
     wait_until("o ditado voltar a idle", || dictation.state() == State::Idle && fake.log().last().is_some_and(|line| line == "reset_hotkey"));
 }
 
+/// Aperta o atalho e espera o microfone abrir (o estado só vira `recording` depois disso).
+fn record(dictation: &Arc<Dictation>, fake: &Fake) {
+    let recorded = fake.log().iter().filter(|line| *line == "state:recording").count();
+    dictation.start();
+    // Com um microfone rápido a abertura pode terminar antes desta linha.
+    assert!(matches!(dictation.state(), State::Opening | State::Recording));
+    wait_until("o microfone abrir", || dictation.state() == State::Recording && fake.log().iter().filter(|line| *line == "state:recording").count() > recorded);
+}
+
 /// Segura o atalho por um instante, solta e espera o ditado terminar.
 fn dictate(dictation: &Arc<Dictation>, fake: &Fake) {
-    let opened = fake.log().iter().filter(|line| *line == "open_mic").count();
-    dictation.start();
-    assert_eq!(dictation.state(), State::Recording);
-    // O microfone abre numa thread própria: espera para a ordem do registro ser a mesma sempre.
-    wait_until("o microfone abrir", || fake.log().iter().filter(|line| *line == "open_mic").count() > opened);
+    record(dictation, fake);
     dictation.stop();
     assert_eq!(dictation.state(), State::Transcribing);
     wait_idle(dictation, fake);
@@ -193,7 +198,7 @@ fn fluxo_completo_grava_transcreve_injeta_e_salva_a_nota() {
     assert_eq!(
         fake.log(),
         [
-            "state:recording", "overlay:start", "open_mic", "state:transcribing", "overlay:stop", "close_mic", "overlay:transcribing",
+            "overlay:start", "open_mic", "overlay:recording", "state:recording", "state:transcribing", "overlay:stop", "close_mic", "overlay:transcribing",
             "transcribe:4410:pt", "process_text:pt", "inject:paste:Olá mundo", "overlay:done", "save_note", "state:idle", "reset_hotkey",
         ]
     );
@@ -409,7 +414,7 @@ fn cancelar_durante_a_transcricao_nao_injeta() {
     let mut fake = Fake::new(Some(clip.clone()), 900.0);
     Arc::get_mut(&mut fake).unwrap().transcribe_delay = Duration::from_millis(300);
     let dictation = Dictation::new(fake.clone());
-    dictation.start();
+    record(&dictation, &fake);
     dictation.stop();
     wait_until("a transcrição começar", || fake.log().iter().any(|line| line.starts_with("transcribe")));
     dictation.cancel();
@@ -421,17 +426,24 @@ fn cancelar_durante_a_transcricao_nao_injeta() {
 }
 
 #[test]
-fn soltar_antes_de_o_microfone_abrir_espera_a_abertura() {
+fn soltar_antes_de_o_microfone_abrir_avisa_que_demorou_e_solta_o_microfone() {
     let dir = tempfile::tempdir().unwrap();
     let mut fake = Fake::new(Some(clip_file(&dir)), 900.0);
     // O driver às vezes leva vários segundos para abrir.
     Arc::get_mut(&mut fake).unwrap().open_delay = Duration::from_millis(250);
     let dictation = Dictation::new(fake.clone());
     dictation.start();
+    assert_eq!(dictation.state(), State::Opening);
+    // Ainda abrindo: nada de bipe, onda, ícone de gravação nem estado `recording`.
+    assert_eq!(fake.log(), ["overlay:start"]);
     dictation.stop();
-    wait_idle(&dictation, &fake);
-    assert!(fake.position("open_mic") < fake.position("close_mic"));
-    assert!(fake.has("inject:paste:Olá mundo"));
+    assert_eq!(dictation.state(), State::Idle);
+    wait_until("o microfone ser solto", || fake.has("discard_mic"));
+    assert!(fake.has("overlay:error:[overlay.mic-slow]"));
+    assert!(fake.position("open_mic") < fake.position("discard_mic"));
+    // O microfone que abriu atrasado não vira gravação.
+    assert!(!fake.has("overlay:recording") && !fake.has("state:recording"));
+    assert!(!fake.log().iter().any(|line| line == "close_mic" || line.starts_with("transcribe") || line.starts_with("inject")));
 }
 
 #[test]
@@ -442,25 +454,22 @@ fn microfone_que_nao_abre_encerra_o_ditado_com_erro() {
     dictation.start();
     wait_idle(&dictation, &fake);
     assert!(fake.has("overlay:error:[overlay.mic-unavailable]"));
-    assert!(fake.has("reset_hotkey"));
+    assert!(!fake.has("overlay:recording") && !fake.has("state:recording"));
     // Soltar o atalho depois não faz nada.
     dictation.stop();
     assert!(!fake.has("close_mic"));
 }
 
 #[test]
-fn soltar_logo_apos_a_falha_do_microfone_nao_apaga_o_erro() {
+fn abertura_que_termina_depois_de_um_cancelamento_e_ignorada() {
     let mut fake = Fake::new(None, 0.0);
-    *fake.open.lock().unwrap() = Err("sem dispositivo".into());
     Arc::get_mut(&mut fake).unwrap().open_delay = Duration::from_millis(200);
     let dictation = Dictation::new(fake.clone());
     dictation.start();
-    // O usuário solta antes de o microfone responder: o `stop` entra na fila atrás da abertura.
-    dictation.stop();
-    wait_idle(&dictation, &fake);
-    assert!(fake.has("overlay:error:[overlay.mic-unavailable]"));
-    assert!(!fake.has("hide_overlay"));
-    assert!(!fake.log().iter().any(|line| line.starts_with("transcribe")));
+    dictation.cancel();
+    wait_until("o microfone ser solto", || fake.has("discard_mic"));
+    assert_eq!(dictation.state(), State::Idle);
+    assert!(!fake.has("overlay:recording"));
 }
 
 #[test]
@@ -470,7 +479,7 @@ fn travar_so_mostra_o_cadeado_gravando() {
     let dictation = Dictation::new(fake.clone());
     dictation.lock();
     assert!(!fake.has("overlay:lock"));
-    dictation.start();
+    record(&dictation, &fake);
     dictation.lock();
     assert!(fake.has("overlay:lock"));
     dictation.stop();
@@ -482,9 +491,12 @@ fn comecar_de_novo_com_o_ditado_em_andamento_e_ignorado() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Fake::new(Some(clip_file(&dir)), 900.0);
     let dictation = Dictation::new(fake.clone());
-    dictation.start();
+    record(&dictation, &fake);
+    // Começar de novo é ignorado, mas o atalho volta a idle (senão ficaria "travado" sem gravação).
+    let resets = fake.log().iter().filter(|line| *line == "reset_hotkey").count();
     dictation.start();
     assert_eq!(fake.log().iter().filter(|line| *line == "overlay:start").count(), 1);
+    assert_eq!(fake.log().iter().filter(|line| *line == "reset_hotkey").count(), resets + 1);
     dictation.stop();
     // `stop` fora de `recording` também é ignorado.
     dictation.stop();
@@ -498,7 +510,7 @@ fn bandeja_comeca_e_para() {
     let fake = Fake::new(Some(clip_file(&dir)), 900.0);
     let dictation = Dictation::new(fake.clone());
     dictation.toggle();
-    assert_eq!(dictation.state(), State::Recording);
+    wait_until("o microfone abrir", || dictation.state() == State::Recording);
     dictation.toggle();
     assert_eq!(dictation.state(), State::Transcribing);
     wait_idle(&dictation, &fake);
@@ -511,13 +523,12 @@ fn novo_ditado_logo_apos_cancelar_nao_e_afetado_pelo_antigo() {
     let mut fake = Fake::new(Some(clip_file(&dir)), 900.0);
     Arc::get_mut(&mut fake).unwrap().transcribe_delay = Duration::from_millis(250);
     let dictation = Dictation::new(fake.clone());
-    dictation.start();
+    record(&dictation, &fake);
     dictation.stop();
     wait_until("a transcrição começar", || fake.log().iter().any(|line| line.starts_with("transcribe")));
     dictation.cancel();
     *fake.clip.lock().unwrap() = Ok((Some(clip_file(&dir)), 900.0, false));
-    dictation.start();
-    assert_eq!(dictation.state(), State::Recording);
+    record(&dictation, &fake);
     // O trabalho do ditado cancelado termina no meio do novo: não pode derrubar o estado nem injetar.
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!(dictation.state(), State::Recording);
@@ -530,6 +541,8 @@ fn novo_ditado_logo_apos_cancelar_nao_e_afetado_pelo_antigo() {
 #[test]
 fn nomes_dos_estados_sao_os_do_evento() {
     assert_eq!(State::Idle.name(), "idle");
+    // Abrindo ainda não é gravando para a interface e a bandeja.
+    assert_eq!(State::Opening.name(), "idle");
     assert_eq!(State::Recording.name(), "recording");
     assert_eq!(State::Transcribing.name(), "transcribing");
 }

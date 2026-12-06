@@ -60,7 +60,11 @@ impl<R: Runtime> Host for AppHost<R> {
     fn open_mic(&self) -> Result<(), String> {
         let config = self.app.state::<Mutex<Config>>();
         let spec = saved_spec(&config);
-        self.audio().start_dictation(spec, level_emitter(&self.app, "dictation")).map(|_| ())
+        let started = std::time::Instant::now();
+        let result = self.audio().start_dictation(spec, level_emitter(&self.app, "dictation")).map(|_| ());
+        // Diagnóstico: o driver do microfone às vezes leva vários segundos para abrir.
+        log::debug!("[ditado] microfone: {} em {} ms", if result.is_ok() { "aberto" } else { "falhou" }, started.elapsed().as_millis());
+        result
     }
 
     fn close_mic(&self) -> Result<DictationClip, String> {

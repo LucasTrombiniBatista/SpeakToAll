@@ -27,7 +27,7 @@ use tauri_plugin_autostart::ManagerExt as AutostartExt;
 
 // Os comandos também ficam acessíveis na raiz do crate (os testes os chamam por lá).
 pub use audio::commands::{
-    dictation_cancel, dictation_start, dictation_stop, meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
+    meeting_cancel, meeting_start, meeting_status, meeting_stop, mic_list, mic_test_start, mic_test_stop, transcribe_import,
     transcribe_pick_files,
 };
 pub use dictation::commands::{hotkey_cancel_capture, hotkey_capture, overlay_hide, overlay_preview};
@@ -104,9 +104,6 @@ pub fn run() {
             audio::commands::mic_list,
             audio::commands::mic_test_start,
             audio::commands::mic_test_stop,
-            audio::commands::dictation_start,
-            audio::commands::dictation_stop,
-            audio::commands::dictation_cancel,
             audio::commands::meeting_start,
             audio::commands::meeting_status,
             audio::commands::meeting_stop,

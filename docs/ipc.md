@@ -124,7 +124,7 @@ O overlay **sempre** devolve o áudio ao parar; quem descarta gravações < 350 
 
 ### Tauri: ditado, atalho e overlay (Fase 5)
 
-No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, nota) roda no Rust; o renderer não inicia nem para gravações. Os comandos `dictation_start/stop/cancel` da Fase 4 continuam no Rust, mas saíram da capability: o ditado consome o clipe dentro do Rust, nunca por um caminho vindo do renderer.
+No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, nota) roda no Rust; o renderer não inicia nem para gravações. Os comandos `dictation_start/stop/cancel` da Fase 4 deixaram de ser comandos do app (saíram do `generate_handler`, do `build.rs` e da capability): o ditado consome o clipe dentro do Rust, nunca por um caminho vindo do renderer. As funções continuam em `audio::commands` só para os testes de áudio.
 
 | `window.wp.` | Comando | Retorno |
 |---|---|---|
@@ -133,4 +133,4 @@ No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, 
 | `previewOverlay(state)` | `overlay_preview` | `recording` (níveis inventados, some em 4 s), `transcribing`, `done` ou `error` |
 | `hide()` (só no overlay) | `overlay_hide` | a pílula terminou a animação de saída |
 
-O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command` com os mesmos tipos do Electron (e `preview: true` na pré-visualização) e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone nem envia `overlay:audio`. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}`.
+O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command` com os tipos do Electron mais dois: `start` com `opening: true` (o microfone ainda abre: texto "Abrindo microfone…", sem bipe nem onda) seguido de `recording` (abriu: bipe e onda). Soltar o atalho antes disso mostra `error` com "O microfone demorou, tente de novo". A pré-visualização manda `start` com `preview: true` e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone nem envia `overlay:audio`. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}` (`recording` só depois de o microfone abrir). Todas as janelas do app, a principal também, usam `--autoplay-policy=no-user-gesture-required` (`windows::BROWSER_ARGS`): o WebView2 exige o mesmo ambiente em todas e o overlay precisa tocar os bipes sem clique.

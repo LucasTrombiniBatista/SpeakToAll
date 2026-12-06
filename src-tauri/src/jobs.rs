@@ -644,7 +644,7 @@ mod tests {
             dir.path().join("tmp"),
             dir.path().join("audio"),
             transcriber,
-            Arc::new(move |payload| captured.lock().unwrap().push(payload)),
+            Arc::new(move |payload| captured.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(payload)),
         ));
         (dir, notes, jobs, events)
     }
@@ -741,10 +741,18 @@ mod tests {
         assert_eq!(job["segments"], json!([]));
         // A nota continua existindo (o job cria no início), com o texto vazio.
         assert_eq!(notes.get(&id).unwrap()["text"], "");
-        let events = events.lock().unwrap();
-        assert!(events.iter().any(|event| event["status"] == "queued"));
-        assert!(events.iter().any(|event| event["status"] == "running"));
-        assert!(events.iter().any(|event| event["status"] == "error" && event["error"] == "deu ruim"));
+        // `finish` grava o status antes de emitir o evento: espera o evento sem segurar a trava no `assert`.
+        let has = |status: &str, error: Option<&str>| {
+            let events = events.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            events.iter().any(|event| event["status"] == status && error.is_none_or(|error| event["error"] == error))
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !has("error", Some("deu ruim")) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(has("queued", None));
+        assert!(has("running", None));
+        assert!(has("error", Some("deu ruim")));
     }
 
     #[test]

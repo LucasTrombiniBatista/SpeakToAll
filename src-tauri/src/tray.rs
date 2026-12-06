@@ -70,8 +70,10 @@ const RECORDING_PNGS: [(f64, &[u8]); 5] = [
 
 /// Cria o ícone na bandeja. Clique esquerdo abre a janela; o menu fica no clique direito.
 pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    // Lido antes: a trava não pode ficar presa durante a montagem do menu, que a pede de novo.
+    let recording = lock(shared()).recording;
     TrayIconBuilder::with_id(ID)
-        .icon(icon(app, lock(shared()).recording)?)
+        .icon(icon(app, recording)?)
         .tooltip("SpeakToAll")
         .menu(&menu(app)?)
         .show_menu_on_left_click(false)

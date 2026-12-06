@@ -54,7 +54,8 @@ const SHOWING: [&str; 4] = ["start", "transcribing", "done", "error"];
 /// Comandos guardados enquanto a página do overlay ainda carrega (só os primeiros ficam).
 const MAX_PENDING: usize = 8;
 
-/// A página do overlay já carregou e escuta `overlay:command`.
+/// A página do overlay já carregou e escuta `overlay:command`. Só muda com `PENDING` travado, junto
+/// com a fila: assim um comando nunca é guardado depois de a fila ter sido esvaziada nem passa na frente dela.
 static READY: AtomicBool = AtomicBool::new(false);
 static PENDING: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
@@ -73,10 +74,15 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         // O mesmo ambiente do WebView2 da janela principal: com argumentos diferentes ele recusa a segunda.
         .additional_browser_args(app_windows::BROWSER_ARGS)
         .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                READY.store(true, Ordering::SeqCst);
-                for command in std::mem::take(&mut *lock(&PENDING)) {
-                    let _ = webview.app_handle().emit_to(LABEL, COMMAND_EVENT, command);
+            let mut pending = lock(&PENDING);
+            match payload.event() {
+                // Recarregou: até terminar, os comandos voltam a esperar.
+                PageLoadEvent::Started => READY.store(false, Ordering::SeqCst),
+                PageLoadEvent::Finished => {
+                    READY.store(true, Ordering::SeqCst);
+                    for command in std::mem::take(&mut *pending) {
+                        let _ = webview.app_handle().emit_to(LABEL, COMMAND_EVENT, command);
+                    }
                 }
             }
         })
@@ -96,12 +102,10 @@ pub fn command<R: Runtime>(app: &AppHandle<R>, mut command: Value) {
         show(app);
     }
     command["labels"] = labels(app);
+    let mut pending = lock(&PENDING);
     if READY.load(Ordering::SeqCst) {
         let _ = app.emit_to(LABEL, COMMAND_EVENT, command);
-        return;
-    }
-    let mut pending = lock(&PENDING);
-    if pending.len() < MAX_PENDING {
+    } else if pending.len() < MAX_PENDING {
         pending.push(command);
     }
 }
@@ -131,6 +135,7 @@ fn labels<R: Runtime>(app: &AppHandle<R>) -> Value {
         "locked": i18n.t("overlay.locked"),
         "micUnavailable": i18n.t("overlay.mic-unavailable"),
         "micSilent": i18n.t("overlay.mic-silent"),
+        "opening": i18n.t("overlay.opening"),
     })
 }
 
