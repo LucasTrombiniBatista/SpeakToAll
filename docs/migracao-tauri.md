@@ -289,7 +289,9 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - Todas as janelas, a principal também, passam a usar os mesmos `additional_browser_args` (`windows::BROWSER_ARGS`), com `--autoplay-policy=no-user-gesture-required` para os bipes (o jingle da abertura toca sem clique, como no Electron)
 - Microfone lento: o overlay mostra "Abrindo microfone…" (sem bipe nem onda) até o dispositivo abrir; só então vira gravando (bipe, onda, ícone vermelho). Soltar antes mostra "O microfone demorou, tente de novo"
 - O microfone abre numa thread própria, em ordem: soltar o atalho antes de o driver abrir (6 a 10 s no Intel Smart Sound) espera a abertura, e o ditado é descartado por ser curto
-- **Pendente (validação no hardware):** o teste real (Bloco de Notas em `paste` e `type`, `tapToLock`, Esc, captura do atalho nas Configurações, Chrome/Discord/VS Code, dois monitores com DPI diferente) não foi feito porque o SpeakToAll Electron estava aberto na máquina de testes
+- **Validado no hardware:** ditado segurando F9 numa janela de teste nos modos `paste` (clipboard restaurado) e `type`, com o foco mantido; `tapToLock`, Esc cancelando, captura do atalho nas Configurações e o overlay abrindo → gravando → inserido. O texto aparece de 0,5 a 0,9 s depois de soltar (modelo `tiny`).
+- **Antivírus:** o Kaspersky segura a abertura do microfone até o usuário responder ao aviso dele (era a causa dos "travamentos do driver" nas Fases 4 e 5). O overlay mostra "Abrindo microfone…" e uma abertura presa não bloqueia as próximas tentativas.
+- Pendente: ícone da bandeja durante a gravação, Chrome/Discord/VS Code e dois monitores com DPI diferente
 - **Pronto quando:** dá para ditar segurando F9 no Bloco de Notas, no Chrome, no Discord e no VS Code, nos dois modos de injeção, sem roubar o foco.
 
 ### Fase 6: Plugins e loja
