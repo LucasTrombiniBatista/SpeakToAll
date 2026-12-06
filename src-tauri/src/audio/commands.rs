@@ -38,7 +38,7 @@ pub const LEVEL_EVENT: &str = "audio:level";
 /// chama `meeting_stop` para guardar o que foi gravado.
 pub const MEETING_ENDED_EVENT: &str = "meeting:ended";
 
-fn level_emitter<R: Runtime>(app: &AppHandle<R>, source: &'static str) -> LevelFn {
+pub(crate) fn level_emitter<R: Runtime>(app: &AppHandle<R>, source: &'static str) -> LevelFn {
     let app = app.clone();
     Arc::new(move |level| {
         let _ = app.emit(LEVEL_EVENT, json!({ "source": source, "level": level }));
@@ -54,7 +54,7 @@ fn started_json(started: &Started) -> Value {
 }
 
 /// `micDevice` salvo, como o backend o entende (`None` = padrão do sistema).
-fn saved_spec(config: &Mutex<Config>) -> Option<String> {
+pub(crate) fn saved_spec(config: &Mutex<Config>) -> Option<String> {
     mic::spec_of(lock(config).text("micDevice"))
 }
 

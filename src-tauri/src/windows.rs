@@ -17,6 +17,11 @@ pub const FULLSCREEN_EVENT: &str = "window:fullscreen";
 /// não queremos repetir o evento por qualquer mudança de tamanho.
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
+/// Argumentos do WebView2 de TODAS as janelas (principal e overlay): o WebView2 só aceita janelas com
+/// o mesmo ambiente na mesma pasta de dados. As três primeiras opções são as padrão do Tauri; a última
+/// libera sons sem clique (o jingle da abertura e os bipes do overlay), como o `autoplayPolicy` do Electron.
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
 // Medidas lógicas (96 dpi), iguais às do Electron.
 const WIDTH: f64 = 1180.0;
 const HEIGHT: f64 = 760.0;
@@ -69,6 +74,7 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .center()
         .theme(theme_setting(&theme))
         .decorations(false)
+        .additional_browser_args(BROWSER_ARGS)
         .maximized(window_mode == "maximized")
         .fullscreen(window_mode == "fullscreen")
         .visible(false)

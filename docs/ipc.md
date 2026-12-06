@@ -76,9 +76,6 @@ No Tauri o áudio é capturado e decodificado em Rust (o WebView2 não entrega o
 | `listMics()` | `mic_list` | `{devices: [{id, name, default}], selected}`. `id` é o do endpoint do Windows (`wasapi:{...}`); se o `micDevice` salvo for um id antigo do Chromium, é migrado pelo nome ou volta para `default` |
 | `micTestStart(device?)` | `mic_test_start` | `{device, fellBack}`; níveis em `audio:level` (`source: 'test'`). `device` ausente usa o `micDevice` salvo; o teste do onboarding passa o valor do `#ob-mic-select` (a escolha pode ainda não estar salva) |
 | `micTestStop()` | `mic_test_stop` | — |
-| `dictationStart()` | `dictation_start` | `{device, fellBack}`; níveis com `source: 'dictation'` (limite de 10 min) |
-| `dictationStop()` | `dictation_stop` | `{wav, durationMs, micSilent}`: `wav` é o caminho do WAV 16 kHz mono já normalizado e sem o silêncio das pontas (`null` se só havia silêncio ou nada gravando) |
-| `dictationCancel()` | `dictation_cancel` | — |
 | `meetingStart({mic})` | `meeting_start` | `{alreadyRunning: false, micDevice, micFellBack, systemDevice}`; com uma reunião em andamento não abre nada e devolve `{alreadyRunning: true, elapsedMs}` (a interface recarregou); níveis com `source: 'meeting'`. Erro "Nenhuma fonte de áudio disponível" sem mic nem saída de áudio |
 | `meetingStatus()` | `meeting_status` | `{active, elapsedMs}`; a interface usa ao abrir para voltar ao modo ao vivo |
 | `meetingStop({title})` | `meeting_stop` | `{id, warning}` (`warning` não é nulo se a captura falhou no meio e só parte foi guardada) ou `null` se nada foi gravado. A reunião entra na fila com `source: 'meeting'` e o áudio guardado, como o `meeting:done` |
@@ -124,3 +121,16 @@ O overlay **sempre** devolve o áudio ao parar; quem descarta gravações < 350 
 `source`: `dictation` · `import` · `meeting`. Tempos em milissegundos. `obsidianPath` só existe depois de enviar a nota ao Obsidian.
 
 **Configurações** — chaves de `settings.json`: `hotkey`, `hotkeyKeys` (1 a 3 keycodes; `hotkeyCode`/`hotkeyModifiers` antigos são migrados), `hotkeyMode`, `tapToLock`, `micDevice`, `language`, `model`, `threads`, `initialPrompt`, `injectMode`, `sounds`, `saveDictationNotes`, `saveAudio`, `aiBaseUrl`, `aiModel`, `aiApiKey`, `obsidianVault`, `obsidianFolder`, `obsidianCategories` (uma por linha), `obsidianAutoDetect`, `theme`, `uiLanguage`, `startWithWindows` (padrão `true`; `autostartMigrated` marca a migração única da 0.1.9), `closeToTray`, `onboarded`, `chineseVariant`, `enabledPlugins`, `restrictedMode`, `pluginCatalogUrl`.
+
+### Tauri: ditado, atalho e overlay (Fase 5)
+
+No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, nota) roda no Rust; o renderer não inicia nem para gravações. Os comandos `dictation_start/stop/cancel` da Fase 4 continuam no Rust, mas saíram da capability: o ditado consome o clipe dentro do Rust, nunca por um caminho vindo do renderer.
+
+| `window.wp.` | Comando | Retorno |
+|---|---|---|
+| `captureHotkey()` | `hotkey_capture` | igual ao Electron: `{label, typing}` (já salvo em `hotkey` e `hotkeyKeys`), `{error: 'typing', label}` ou `null`. Desiste sozinho em 15 s |
+| `cancelHotkeyCapture()` | `hotkey_cancel_capture` | — |
+| `previewOverlay(state)` | `overlay_preview` | `recording` (níveis inventados, some em 4 s), `transcribing`, `done` ou `error` |
+| `hide()` (só no overlay) | `overlay_hide` | a pílula terminou a animação de saída |
+
+O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command` com os mesmos tipos do Electron (e `preview: true` na pré-visualização) e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone nem envia `overlay:audio`. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}`.

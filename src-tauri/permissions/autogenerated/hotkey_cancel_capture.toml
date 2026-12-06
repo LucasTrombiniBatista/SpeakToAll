@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hotkey-cancel-capture"
+description = "Enables the hotkey_cancel_capture command without any pre-configured scope."
+commands.allow = ["hotkey_cancel_capture"]
+
+[[permission]]
+identifier = "deny-hotkey-cancel-capture"
+description = "Denies the hotkey_cancel_capture command without any pre-configured scope."
+commands.deny = ["hotkey_cancel_capture"]

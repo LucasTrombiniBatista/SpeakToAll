@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:">
   <title>SpeakToAll Overlay</title>
   <link rel="icon" href="../../../assets/icon.svg">
   <link rel="stylesheet" href="../common/tokens.css">
@@ -40,6 +40,7 @@
     <span class="label" id="label" hidden></span>
   </div>
 
+  <script src="../common/wp-tauri.js"></script>
   <script src="../common/wp-mock.js"></script>
   <script src="../common/audio.js"></script>
   <script src="overlay.js"></script>

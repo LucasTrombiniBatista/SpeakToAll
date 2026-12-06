@@ -281,12 +281,14 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** dá para gravar uma reunião de 30 min com som do sistema + mic e a nota sai completa.
 
 ### Fase 5: Ditado (o coração do app)
-- [ ] `hotkeys.rs`: estados `idle/held/locked`, 1 a 3 teclas, lados esquerdo/direito equivalentes, `tapToLock`, Esc cancela, `captureNext` com timeout de 15 s e erro `typing`
-- [ ] `injector.rs`: `paste` (salva clipboard → escreve → 30 ms → Ctrl+V → restaura após 350 ms em segundo plano) e `type` (`KEYEVENTF_UNICODE`), fila serial
-- [ ] `dictation.rs`: máquina de estados completa, descarte < 350 ms, nota opcional, evento `dictation:state`
-- [ ] Overlay: estados gravando/transcrevendo/pronto/erro, barras alimentadas pelo Rust, bipes (Web Audio no overlay mesmo, sem microfone), `overlay:preview`
-- [ ] Bandeja completa (Gravar/Parar, ícone de gravação, comandos de plugins, Verificar atualizações)
-- [ ] Portar `hotkeys.test.js`
+- [x] `hotkeys/`: PoC aprovado em `src-tauri/src/hotkeys/` (hook `WH_KEYBOARD_LL` passivo, máquina `idle/held/locked`, `tapToLock`, Esc, `captureNext` de 15 s com erro `typing`, mesmo formato de `hotkeyKeys`) e `service.rs` ligando hook, máquina e app. Os testes do PoC (porte de `hotkeys.test.js`) vieram junto
+- [x] `injector.rs`: `paste` (clipboard salvo, 30 ms, Ctrl+V, restauração após 350 ms em segundo plano) e `type` (`KEYEVENTF_UNICODE`), fila serial num worker com message loop. As teclas do injetor levam `APP_INJECT_TAG`: o próprio hook as ignora
+- [x] `dictation/`: máquina igual à do `dictation.js` atrás de um `Host` (testada com fakes), descarte < 350 ms, mic mudo, nota opcional, `dictation:state`. Plugins (`processText`) são a Fase 6: `Host::process_text` hoje devolve o texto como veio
+- [x] `overlay.rs`: janela sem foco (`WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW` por último, subclasse com `WM_DPICHANGED` e `RemoveWindowSubclass`, memória `LOW` quando escondida), barras por `audio:level`, bipes por Web Audio, `overlay:preview`
+- [x] Bandeja completa (Gravar/Parar, ícone de gravação, Verificar atualizações levando à página de Releases até a Fase 7, submenu de plugins vazio até a Fase 6)
+- Todas as janelas passam a usar os mesmos `additional_browser_args` (`windows::BROWSER_ARGS`), com `--autoplay-policy=no-user-gesture-required` para os bipes
+- O microfone abre numa thread própria, em ordem: soltar o atalho antes de o driver abrir (6 a 10 s no Intel Smart Sound) espera a abertura, e o ditado é descartado por ser curto
+- **Pendente (validação no hardware):** o teste real (Bloco de Notas em `paste` e `type`, `tapToLock`, Esc, captura do atalho nas Configurações, Chrome/Discord/VS Code, dois monitores com DPI diferente) não foi feito porque o SpeakToAll Electron estava aberto na máquina de testes
 - **Pronto quando:** dá para ditar segurando F9 no Bloco de Notas, no Chrome, no Discord e no VS Code, nos dois modos de injeção, sem roubar o foco.
 
 ### Fase 6: Plugins e loja

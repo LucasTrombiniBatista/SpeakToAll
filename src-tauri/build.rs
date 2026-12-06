@@ -46,6 +46,10 @@ fn main() {
             "meeting_cancel",
             "transcribe_pick_files",
             "transcribe_import",
+            "hotkey_capture",
+            "hotkey_cancel_capture",
+            "overlay_preview",
+            "overlay_hide",
         ])),
     )
     .expect("falha no tauri-build");

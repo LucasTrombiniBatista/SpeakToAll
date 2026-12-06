@@ -131,9 +131,7 @@
     listMics: () => invoke('mic_list'), // {devices: [{id, name, default}], selected}
     micTestStart: (device) => invoke('mic_test_start', { device: device ?? null }),
     micTestStop: () => invoke('mic_test_stop'),
-    dictationStart: () => invoke('dictation_start'),
-    dictationStop: () => invoke('dictation_stop'), // {wav: caminho | null, durationMs, micSilent}
-    dictationCancel: () => invoke('dictation_cancel'),
+    // O ditado com atalho (Fase 5) roda inteiro no Rust: o renderer não inicia nem para gravações.
     meetingStart: ({ mic = true } = {}) => invoke('meeting_start', { mic: !!mic }),
     meetingStatus: () => invoke('meeting_status'), // {active, elapsedMs}
     meetingStop: ({ title = '' } = {}) => invoke('meeting_stop', { title }), // {id, warning} ou null
@@ -160,9 +158,15 @@
     obsidianWrite: (id, data) => invoke('obsidian_write', { id, data }),
     openInObsidian: (rel) => invoke('obsidian_open', { rel }),
 
-    captureHotkey: notImplemented('captureHotkey'),
-    cancelHotkeyCapture: notImplemented('cancelHotkeyCapture'),
-    previewOverlay: notImplemented('previewOverlay'),
+    // Atalho global e overlay (Fase 5).
+    captureHotkey: () => invoke('hotkey_capture'), // {label, typing} | {error: 'typing', label} | null
+    cancelHotkeyCapture: () => invoke('hotkey_cancel_capture'),
+    previewOverlay: (state) => invoke('overlay_preview', { state }),
+
+    // Só a janela do overlay usa estes: comandos da pílula, níveis do microfone e esconder.
+    onCommand: (cb) => { listen('overlay:command', (e) => cb(e.payload)); },
+    onLevel: (cb) => { listen('audio:level', (e) => { if (e.payload && e.payload.source === 'dictation') cb(e.payload.level); }); },
+    hide: () => invoke('overlay_hide'),
     enablePlugin: notImplemented('enablePlugin'),
     disablePlugin: notImplemented('disablePlugin'),
     reloadPlugins: notImplemented('reloadPlugins'),
