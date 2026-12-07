@@ -47,6 +47,8 @@ jobs:
           [ "$TAG" = "v$conf" ] && [ "$conf" = "$cargo" ] || { echo "A tag e as versões não batem"; exit 1; }
 
       - run: cargo install tauri-cli --version "^2" --locked
+      # Os testes de decodificação exigem o ffmpeg na CI para gerar mp3/m4a/ogg/opus.
+      - run: choco install ffmpeg --no-progress -y
       - run: cargo test --manifest-path src-tauri/Cargo.toml -j 2
         env:
           SPEAKTOALL_REQUIRE_NODE: '1'
