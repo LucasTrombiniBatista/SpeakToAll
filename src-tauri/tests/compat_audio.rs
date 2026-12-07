@@ -1,4 +1,4 @@
-// Paridade real com o Electron: o `audio.js` (rodado no Node) e o `trim.rs` / `wav.rs` recebem os mesmos
+// Paridade real com o Electron: o `test/reference/audio.js` (rodado no Node) e o `trim.rs` / `wav.rs` recebem os mesmos
 // sinais e têm de devolver exatamente o mesmo corte de silêncio e os mesmos bytes de WAV.
 // O Node é opcional; sem ele estes testes ficam sem efeito, a não ser que `CI` ou
 // `SPEAKTOALL_REQUIRE_NODE` estejam definidos (aí a ausência falha).
@@ -12,7 +12,7 @@ use std::{
 use serde_json::{json, Value};
 use speaktoall_lib::audio::{trim, wav};
 
-/// Carrega `audio.js` num contexto isolado (com um `window` vazio) e expõe o `trimSilence`, que o
+/// Carrega `test/reference/audio.js` num contexto isolado (com um `window` vazio) e expõe o `trimSilence`, que o
 /// arquivo não exporta. Recebe `{ trims: [[amostras]], wavs: [{ samples, rate }] }` e devolve, para cada
 /// corte, as amostras que sobraram e o WAV delas; para cada `wavs`, o WAV (em base64).
 fn electron(inputs: &Value) -> Option<Value> {
@@ -40,7 +40,7 @@ process.stdin.on('end', () => {
   process.stdout.write(JSON.stringify({ trims, wavs }));
 });
 ";
-    let audio_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/renderer/common/audio.js").to_string_lossy().replace('\\', "/");
+    let audio_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/reference/audio.js").to_string_lossy().replace('\\', "/");
     let mut child = match Command::new("node").arg("-e").arg(script).arg(audio_js).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(child) => child,
         Err(error) if node_required() => panic!("o Node é obrigatório para os testes de paridade, mas não rodou: {error}"),

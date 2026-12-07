@@ -72,8 +72,8 @@ A integração usa a mesma configuração de **Configurações > IA**, que serve
 
 Use a do Obsidian como modelo:
 
-1. **Backend**: um módulo em `src/main/integrations/<nome>.js`, em Node puro (sem Electron), para ser testável. Ele deve validar o destino e nunca sobrescrever dados do usuário.
-2. **IA**: se precisar de sugestões, reaproveite `completeJson` de `src/main/ai.js`, como faz o `categorize`.
-3. **IPC**: crie canais `<nome>:*` em `src/main/main.js`, exponha-os em `src/preload/main-preload.js`, implemente-os no mock (`src/renderer/common/wp-mock.js`) e documente-os em [ipc.md](ipc.md).
-4. **Configurações**: crie as chaves em `DEFAULTS` (`src/main/config.js`) com o prefixo do nome da integração e adicione um bloco no grupo **Integrações** de `index.html`. Campos com `data-setting` são ligados automaticamente.
+1. **Backend**: um módulo em `src-tauri/src/integrations/<nome>.rs` (veja `obsidian.rs`), sem depender do Tauri no que for lógica, para ser testável. Ele deve validar o destino e nunca sobrescrever dados do usuário.
+2. **IA**: se precisar de sugestões, reaproveite o `complete_json` de `src-tauri/src/ai.rs`, como faz o `categorize`.
+3. **IPC**: crie os comandos `<nome>_*` (`#[tauri::command]`) em `src-tauri/src/commands.rs` e registre-os em `generate_handler` (`lib.rs`), no `build.rs` e na capability `src-tauri/capabilities/main.json`; exponha-os em `src/renderer/common/wp-tauri.js`, implemente-os no mock (`src/renderer/common/wp-mock.js`) e documente-os em [ipc.md](ipc.md).
+4. **Configurações**: crie as chaves em `defaults()` (`src-tauri/src/config.rs`) com o prefixo do nome da integração e adicione um bloco no grupo **Integrações** de `index.html`. Campos com `data-setting` são ligados automaticamente.
 5. **Docs**: uma seção neste arquivo.

@@ -1,6 +1,6 @@
 // Notas: um `<id>.json` por nota, sem banco de dados.
 //
-// Porte de `src/main/notes.js`: mesmas chaves, mesma ordem, mesmo texto no disco (duas casas de
+// Porte de `test/reference/notes.js`: mesmas chaves, mesma ordem, mesmo texto no disco (duas casas de
 // indentação, sem linha no final) e mesmo `id` (`<milissegundos em base 36>-<6 caracteres>`).
 // O Electron continua lendo e gravando estas notas durante a transição, então qualquer mudança
 // no formato quebra a compatibilidade — há testes de paridade com o JS em `tests/compat_notes.rs`.

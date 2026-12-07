@@ -20,7 +20,7 @@
 
 App desktop para Windows que transcreve sua voz **offline** e digita o resultado em qualquer programa. Segure uma tecla (padrão <kbd>F9</kbd>), fale, solte — o texto aparece onde o cursor estiver e fica salvo como nota.
 
-Stack: Electron + JavaScript puro como casca, reconhecimento de voz pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper) num Python embutido, injeção de texto pelo `SendInput` do Win32.
+Stack: [Tauri 2](https://tauri.app) (backend em Rust, interface em HTML/CSS/JavaScript puro no WebView2), reconhecimento de voz pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper) num Python embutido, injeção de texto pelo `SendInput` do Win32.
 
 ## Funcionalidades
 
@@ -72,39 +72,47 @@ Segue o Windows ou fica fixo; a barra de título acompanha. Em Configurações �
 
 ## Instalar
 
-Baixe o `SpeakToAll Setup <versão>.exe` em [Releases](https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest). O app inicia com o Windows (na bandeja) por padrão; dá para desligar em Configurações. Requisitos: Windows 10/11 x64 e ~200 MB livres para motor + modelo `base` (até ~600 MB com `large-v3-turbo`).
+Baixe o `SpeakToAll_<versão>_x64-setup.exe` em [Releases](https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest). O app inicia com o Windows (na bandeja) por padrão; dá para desligar em Configurações. Requisitos: Windows 10/11 x64 e ~200 MB livres para motor + modelo `base` (até ~600 MB com `large-v3-turbo`).
 
-**Atualizações:** novas versões são baixadas em segundo plano. Quando ficam prontas aparece um aviso discreto; ao reiniciar (ou ao sair do app) a instalação acontece em silêncio, sem abrir o instalador de novo. Dá para desligar a verificação automática em Configurações.
+**Atualizações:** novas versões são baixadas em segundo plano. Quando ficam prontas aparece um aviso discreto; ao reiniciar pelo aviso a instalação acontece em silêncio, sem abrir o instalador de novo. Dá para desligar a verificação automática em Configurações.
+
+**Vindo da 0.1.x (Electron)?** Atualizar para a 0.2 instala o app novo e remove o antigo sozinho. Suas notas, modelos e configurações (`%APPDATA%\speaktoall`) são mantidos.
 
 ## Desenvolvimento
 
-Requer Node.js 20+ (o projeto usa 24, veja `.nvmrc`).
+Requer Windows 10/11, [Rust](https://rustup.rs) (stable, MSVC), `cargo install tauri-cli --version "^2" --locked` e Node.js 22+ (o projeto usa 24, veja `.nvmrc`; só para os testes).
 
 ```bash
 npm install
-npm start
+cd src-tauri
+cargo tauri dev     # ou: cargo run
+cargo test
 ```
 
 Na primeira execução o assistente detecta o hardware e baixa o motor de voz e o modelo para `%APPDATA%\speaktoall`.
 
-Para ver só a interface no navegador (sem Electron, com dados falsos), abra `src/renderer/main/index.html`.
+Para ver só a interface no navegador (sem o app, com dados falsos), abra `src/renderer/main/index.html`.
 
 ```
 SpeakToAll/
 ├── assets/                 # ícones do app, da bandeja e do instalador (SVG + gerados)
-├── build/                  # recursos do instalador (ICO, sidebar)
+├── build/                  # recursos do instalador (ICO, sidebar, ganchos do NSIS)
 ├── docs/                   # documentação (docs/media: capturas do README)
 ├── examples/plugins/       # plugin de exemplo
-├── scripts/                # gerar ícones e capturas do README
+├── scripts/                # gerar ícones, capturas do README e latest.yml
 ├── src/
-│   ├── main/               # processo principal (Node) — backend
-│   ├── preload/            # pontes seguras main ↔ renderer (window.wp)
 │   ├── renderer/
-│   │   ├── common/         # tokens.css, audio.js, pcm-worklet.js, wp-mock.js
+│   │   ├── common/         # tokens.css, audio.js, wp-tauri.js, wp-mock.js
 │   │   ├── main/           # janela principal (notas, importar, reunião, config, onboarding)
-│   │   └── overlay/        # pílula de gravação
+│   │   ├── overlay/        # pílula de gravação
+│   │   └── plugins/        # janela oculta que roda os plugins
 │   └── common/locales/     # traduções
+├── src-tauri/              # backend em Rust (Tauri 2)
+│   ├── src/                # módulos do backend (áudio, motor, atalho, ditado, plugins...)
+│   ├── resources/fw/       # server.py (servidor do motor de voz)
+│   └── tests/              # testes de integração e de paridade
 └── test/                   # testes (node --test)
+    └── reference/          # JS congelado do Electron, usado nos testes de paridade do Rust
 ```
 
 ## Documentação
@@ -118,7 +126,7 @@ SpeakToAll/
 | [docs/integracoes.md](docs/integracoes.md) | Integração com o Obsidian e como adicionar novas |
 | [docs/plugins.md](docs/plugins.md) | Como escrever e instalar plugins |
 | [docs/desenvolvimento.md](docs/desenvolvimento.md) | Como testar, distribuir, armadilhas conhecidas, pendências |
-| [docs/migracao-tauri.md](docs/migracao-tauri.md) | Plano de migração do Electron para o Tauri 2 (Rust) |
+| [docs/migracao-tauri.md](docs/migracao-tauri.md) | Histórico da migração do Electron para o Tauri 2 (Rust) |
 
 ## Licença
 

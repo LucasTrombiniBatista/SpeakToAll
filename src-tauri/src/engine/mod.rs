@@ -1,6 +1,6 @@
 // Motor de reconhecimento: faster-whisper (CTranslate2) rodando num Python embutido.
 //
-// Porte de `src/main/engine.js` (decisão D2: o motor continua Python e o protocolo com o
+// Porte de `test/reference/engine.js` (decisão D2: o motor continua Python e o protocolo com o
 // `server.py` não muda). Instala o runtime e os modelos, mantém o servidor local "quente"
 // para o ditado e transcreve arquivos longos num processo à parte.
 //

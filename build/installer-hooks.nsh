@@ -32,6 +32,22 @@
   Call SpeakToAllRemoveElectron
 !macroend
 
+; Ponte de atualização: o electron-updater (clientes 0.1.x) baixa este instalador pelo latest.yml do
+; Release e o roda com `--updated /S` (e `--force-run` quando o usuário clica em reiniciar para atualizar).
+; O NSIS do Tauri ignora esses argumentos (e só reabre o app com `/R`), então tratamos aqui:
+; instalação silenciosa com `--force-run` abre o app novo no fim, como o electron-builder faria.
+; Roda como o usuário (RunAsUser), no mesmo molde do `.onInstSuccess` do instalador do Tauri.
+!macro NSIS_HOOK_POSTINSTALL
+  ${If} ${Silent}
+    Push $R9
+    ${GetOptions} $CMDLINE "--force-run" $R9
+    ${IfNot} ${Errors}
+      nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    ${EndIf}
+    Pop $R9
+  ${EndIf}
+!macroend
+
 ; Remove a instalação por usuário do Electron, se existir. Falhas não impedem a instalação nova.
 Function SpeakToAllRemoveElectron
   Push $0

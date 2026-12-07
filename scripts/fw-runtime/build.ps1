@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw "pip falhou ($LASTEXITCODE)" }
 Get-ChildItem $site -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
 
 # 4. Servidor e versão
-Copy-Item (Join-Path $root 'src/main/fw/server.py') $stage
+Copy-Item (Join-Path $root 'src-tauri/resources/fw/server.py') $stage
 Set-Content -Encoding ascii (Join-Path $stage 'VERSION') $Version
 
 # 5. Zip

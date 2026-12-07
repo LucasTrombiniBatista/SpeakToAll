@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const os = require('os');
-const { joinSegments, threadsFor } = require('../src/main/engine');
+const { joinSegments, threadsFor } = require('./reference/engine');
 
 test('joinSegments não separa palavra cortada entre segmentos', () => {
   const segs = [' Olá', ' tudo', ' be', 'm?'].map((raw) => ({ raw, text: raw.trim() }));
@@ -23,7 +23,7 @@ test('threadsFor não passa dos núcleos físicos', () => {
 test('install em andamento: segunda chamada reaproveita a mesma e start() recusa', async () => {
   const fs = require('fs');
   const path = require('path');
-  const engine = require('../src/main/engine');
+  const engine = require('./reference/engine');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sta-test-'));
   engine.init({ dataDir: dir });
   const realFetch = global.fetch;
@@ -45,11 +45,11 @@ test('install em andamento: segunda chamada reaproveita a mesma e start() recusa
 });
 
 test('código de bloqueio do Windows é o STATUS_SYSTEM_INTEGRITY_POLICY_VIOLATION', () => {
-  assert.strictEqual(require('../src/main/engine').BLOCKED_BY_POLICY, 3236495362);
+  assert.strictEqual(require('./reference/engine').BLOCKED_BY_POLICY, 3236495362);
 });
 
 test('todo modelo tem repositório CTranslate2 e o small é o recomendado', () => {
-  const { MODELS } = require('../src/main/engine');
+  const { MODELS } = require('./reference/engine');
   for (const m of MODELS) assert.match(m.repo, /faster-whisper/, m.id);
   assert.strictEqual(MODELS.find((m) => m.recommended).id, 'small');
 });

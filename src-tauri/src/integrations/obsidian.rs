@@ -1,5 +1,5 @@
 // Integração com o Obsidian: um vault é só uma pasta de arquivos `.md`, então basta ler e gravar
-// no disco. Porte de `src/main/integrations/obsidian.js`.
+// no disco. Porte de `test/reference/integrations/obsidian.js`.
 //
 // Regras de segurança mantidas (e testadas): o caminho nunca sai da pasta escolhida, um arquivo
 // existente nunca é sobrescrito e nomes proibidos no Windows (inclusive CON, PRN, AUX…) são

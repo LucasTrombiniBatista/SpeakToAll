@@ -17,7 +17,12 @@ test('pt-BR e en têm as mesmas chaves e variáveis', () => {
 test('toda chave usada na interface existe no dicionário', () => {
   const html = read('src/renderer/main/index.html');
   const used = [...html.matchAll(/data-i18n(?:-html|-placeholder|-title|-aria)?="([^"]+)"/g)].map((m) => m[1]);
-  const js = ['src/renderer/main/main.js', 'src/main/tray.js', 'src/main/main.js', 'src/main/dictation.js', 'src/main/windows.js']
+  const js = ['src/renderer/main/main.js', 'src/renderer/overlay/overlay.js']
     .flatMap((f) => [...read(f).matchAll(/\bt\('([\w.-]+)'/g)].map((m) => m[1]));
-  for (const k of [...used, ...js]) assert.ok(k in pt, `chave ausente: ${k}`);
+  // O backend em Rust (bandeja, overlay, ditado...) pede as chaves (fora dos módulos de teste) por `.t("chave")` e `.t_vars("chave", ...)`.
+  const rs = fs.readdirSync(path.join(ROOT, 'src-tauri/src'), { recursive: true })
+    .filter((f) => f.endsWith('.rs'))
+    .flatMap((f) => [...read(path.join('src-tauri/src', f)).split('#[cfg(test)]')[0].matchAll(/\.t(?:_vars)?\("([a-z][\w-]*\.[\w.-]+)"/g)].map((m) => m[1]));
+  assert.ok(rs.length > 0, 'nenhuma chave encontrada nas fontes Rust');
+  for (const k of [...used, ...js, ...rs]) assert.ok(k in pt, `chave ausente: ${k}`);
 });

@@ -1,4 +1,5 @@
-// Gera as capturas e GIFs do README em docs/media/. Rodar com: npx electron scripts/capturar-midia.js
+// Gera as capturas e GIFs do README em docs/media/. O Electron NÃO é mais dependência do projeto: é só a ferramenta
+// de captura offscreen. Rodar com: npx -p electron electron scripts/capturar-midia.js (gifenc vem do `npm ci`).
 // Usa os renderers com o mock (wp-mock.js): só dados falsos, nada do usuário aparece.
 const { app, BrowserWindow } = require('electron');
 const { GIFEncoder, quantize, applyPalette } = require('gifenc');

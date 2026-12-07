@@ -21,9 +21,8 @@
     <span class="splash-word"><span style="--i:0">S</span><span style="--i:1">p</span><span style="--i:2">e</span><span style="--i:3">a</span><span style="--i:4">k</span><span style="--i:5">T</span><span style="--i:6">o</span><span style="--i:7">A</span><span style="--i:8">l</span><span style="--i:9">l</span></span>
     <span class="splash-bar"></span>
   </div>
-  <!-- No Electron esta faixa é só a área arrastável (os botões nativos ficam no titleBarOverlay).
-       No Tauri a janela não tem decoração, então os botões são desenhados aqui. O CSS só os
-       mostra quando <html> tem a classe `tauri`, adicionada pelo main.js. -->
+  <!-- A janela não tem decoração nativa: esta faixa é a área arrastável e os botões são desenhados aqui.
+       O CSS só os mostra quando <html> tem a classe `tauri`, adicionada pelo main.js. -->
   <div class="titlebar" data-tauri-drag-region="deep">
     <div class="titlebar-buttons">
       <button class="titlebar-btn" id="tb-min" type="button" aria-label="Minimizar" title="Minimizar" data-i18n-aria="attr.minimizar" data-i18n-title="attr.minimizar">
@@ -173,7 +172,6 @@
           <p class="muted" data-i18n="importar.mp3-wav-m4a-ogg">MP3, WAV, M4A, OGG ou vídeo. Tudo é transcrito localmente, um arquivo por vez.</p>
         </header>
         <label class="dropzone" id="dropzone">
-          <input type="file" id="file-input" accept="audio/*,video/*" multiple hidden>
           <svg width="40" height="40"><use href="#logo-mark"/></svg>
           <strong data-i18n="importar.arraste-arquivos-aqui">Arraste arquivos aqui</strong>
           <span class="muted" data-i18n="importar.ou-clique-para-escolher">ou clique para escolher</span>

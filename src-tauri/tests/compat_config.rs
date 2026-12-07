@@ -21,7 +21,7 @@ if (process.argv[3]) settings = config.set(JSON.parse(process.argv[3]));
 const file = process.argv[2] + '/settings.json';
 console.log(JSON.stringify({ settings, text: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null }));
 ";
-    let config_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/main/config.js").to_string_lossy().replace('\\', "/");
+    let config_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/reference/config.js").to_string_lossy().replace('\\', "/");
     let mut command = Command::new("node");
     command.arg("-e").arg(script).arg(config_js).arg(dir).stdin(Stdio::null());
     if let Some(patch) = patch {

@@ -44,7 +44,8 @@ Balão de fala com ondas sonoras dentro de um círculo preto: a voz (ondas azuis
 Os PNG/ICO (instalador, executável, janela, bandeja) saem dos SVGs; depois de mudar um SVG, regenere e versione:
 
 ```bash
-npx electron scripts/gerar-icones.js   # build/icon.ico, build/icon.png, assets/icon.png, assets/tray*.png
+npx -p electron electron scripts/gerar-icones.js   # (o Electron é só a ferramenta de renderização, não é dependência do projeto)
+# build/icon.ico, build/icon.png, assets/icon.png, assets/tray*.png
 ```
 
 ## Movimento

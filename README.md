@@ -20,7 +20,7 @@
 
 A Windows desktop app that transcribes your voice **offline** and types the result into any program. Hold a key or a combination of up to 3 keys (<kbd>F9</kbd> by default, or e.g. <kbd>Ctrl</kbd>+<kbd>Space</kbd>), speak, release — the text appears wherever your cursor is and is saved as a note.
 
-Stack: Electron + plain JavaScript as the shell, speech recognition by [faster-whisper](https://github.com/SYSTRAN/faster-whisper) in an embedded Python, text injection through Win32 `SendInput`.
+Stack: [Tauri 2](https://tauri.app) (Rust backend, plain HTML/CSS/JavaScript interface on WebView2), speech recognition by [faster-whisper](https://github.com/SYSTRAN/faster-whisper) in an embedded Python, text injection through Win32 `SendInput`.
 
 ## Features
 
@@ -74,39 +74,47 @@ Follows Windows or stays fixed; the title bar follows along. In Settings → Win
 
 ## Install
 
-Download `SpeakToAll Setup <version>.exe` from [Releases](https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest). The app starts with Windows (in the tray) by default; turn it off in Settings. Requirements: Windows 10/11 x64 and ~200 MB free for the engine + `base` model (up to ~600 MB with `large-v3-turbo`).
+Download `SpeakToAll_<version>_x64-setup.exe` from [Releases](https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest). The app starts with Windows (in the tray) by default; turn it off in Settings. Requirements: Windows 10/11 x64 and ~200 MB free for the engine + `base` model (up to ~600 MB with `large-v3-turbo`).
 
-**Updates:** new versions download in the background. When ready, a discreet notice appears; on restart (or when you quit the app) the install happens silently, without opening the installer again. Automatic checks can be turned off in Settings.
+**Updates:** new versions download in the background. When ready, a discreet notice appears; when you choose to restart, the install happens silently, without opening the installer again. Automatic checks can be turned off in Settings.
+
+**Coming from 0.1.x (Electron)?** Updating to 0.2 installs the new app and removes the old one automatically. Your notes, models and settings (`%APPDATA%\speaktoall`) are kept.
 
 ## Development
 
-Requires Node.js 20+ (the project uses 24, see `.nvmrc`).
+Requires Windows 10/11, [Rust](https://rustup.rs) (stable, MSVC), `cargo install tauri-cli --version "^2" --locked` and Node.js 22+ (the project uses 24, see `.nvmrc`; only for tests).
 
 ```bash
 npm install
-npm start
+cd src-tauri
+cargo tauri dev     # or: cargo run
+cargo test
 ```
 
 On first run the setup wizard detects your hardware and downloads the speech engine and the model to `%APPDATA%\speaktoall`.
 
-To see just the interface in a browser (no Electron, fake data), open `src/renderer/main/index.html`.
+To see just the interface in a browser (no app, fake data), open `src/renderer/main/index.html`.
 
 ```
 SpeakToAll/
 ├── assets/                 # app, tray and installer icons (SVG + generated)
-├── build/                  # installer resources (ICO, sidebar)
+├── build/                  # installer resources (ICO, sidebar, NSIS hooks)
 ├── docs/                   # documentation (docs/media: README screenshots)
 ├── examples/plugins/       # example plugin
-├── scripts/                # generate icons and README screenshots
+├── scripts/                # generate icons, README screenshots and latest.yml
 ├── src/
-│   ├── main/               # main process (Node) — backend
-│   ├── preload/            # safe main ↔ renderer bridges (window.wp)
 │   ├── renderer/
-│   │   ├── common/         # tokens.css, audio.js, pcm-worklet.js, wp-mock.js
+│   │   ├── common/         # tokens.css, audio.js, wp-tauri.js, wp-mock.js
 │   │   ├── main/           # main window (notes, import, meeting, settings, onboarding)
-│   │   └── overlay/        # recording pill
+│   │   ├── overlay/        # recording pill
+│   │   └── plugins/        # hidden window that runs the plugins
 │   └── common/locales/     # translations
+├── src-tauri/              # Rust backend (Tauri 2)
+│   ├── src/                # backend modules (audio, engine, hotkeys, dictation, plugins...)
+│   ├── resources/fw/       # server.py (speech engine server)
+│   └── tests/              # integration and parity tests
 └── test/                   # tests (node --test)
+    └── reference/          # frozen Electron JS used by the Rust parity tests
 ```
 
 ## Documentation
@@ -122,7 +130,7 @@ The technical docs are currently written in Portuguese.
 | [docs/integracoes.md](docs/integracoes.md) | Obsidian integration and how to add new ones |
 | [docs/plugins.md](docs/plugins.md) | How to write and install plugins |
 | [docs/desenvolvimento.md](docs/desenvolvimento.md) | Testing, distribution, known pitfalls, open issues |
-| [docs/migracao-tauri.md](docs/migracao-tauri.md) | Plan to migrate from Electron to Tauri 2 (Rust) |
+| [docs/migracao-tauri.md](docs/migracao-tauri.md) | History of the migration from Electron to Tauri 2 (Rust) |
 
 ## License
 
