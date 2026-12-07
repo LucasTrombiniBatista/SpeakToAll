@@ -31,7 +31,7 @@ process.stdin.on('end', () => {
   process.stdout.write(JSON.stringify(out));
 });
 ";
-    let engine_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/main/engine.js").to_string_lossy().replace('\\', "/");
+    let engine_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/reference/engine.js").to_string_lossy().replace('\\', "/");
     let mut child = match Command::new("node").arg("-e").arg(script).arg(engine_js).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(child) => child,
         Err(error) if node_required() => panic!("o Node é obrigatório para os testes de paridade, mas não rodou: {error}"),

@@ -1,4 +1,4 @@
-//! Gerenciador de plugins (porte de `src/main/plugins/index.js` e `api.js`).
+//! Gerenciador de plugins (porte de `test/reference/plugins/index.js` e `api.js`).
 //!
 //! O código dos plugins roda no webview oculto `plugins`; aqui ficam o que não pode depender dele:
 //! o scan da pasta, a validação, o que está ativo, os prazos e o kill switch. Tudo o que toca o app

@@ -1,5 +1,6 @@
-// Mock de window.wp para abrir os renderers direto no navegador, sem Electron.
-// Só é instalado quando o preload não expôs a API real.
+// Mock de window.wp para abrir os renderers direto no navegador, sem o app Tauri (desenvolvimento da UI
+// e capturas de tela de docs/media). Só é instalado quando o `wp-tauri.js` não criou a API real.
+// Tem os mesmos métodos do `wp-tauri.js`, com dados falsos.
 (function () {
   if (window.wp) return;
 
@@ -113,7 +114,7 @@
       });
       a.click();
     },
-    async transcribeFile(name, wav, durationMs = 20000) {
+    async transcribeFile(name, _wav, durationMs = 20000) {
       const job = { id: uid(), name, status: 'queued', progress: 0, segments: [] };
       emit('jobs:update', { ...job });
       const fake = ['Primeiro trecho reconhecido do áudio importado.', 'O texto aparece enquanto a transcrição avança.', 'Segmentos são salvos na nota a cada poucos segundos.', 'Transcrição concluída.'];
@@ -133,7 +134,40 @@
       })();
       return job.id;
     },
-    async meetingDone(wav, meta) { return this.transcribeFile(meta.title, wav, meta.durationMs); },
+    // Importação e reunião: no app o Rust decodifica/grava; aqui só simula o trabalho na fila.
+    async pickAudioFiles() { const name = 'audio-de-exemplo.mp3'; return [{ name, id: await this.transcribeFile(name) }]; },
+    async importAudioPaths(paths) { return Promise.all(paths.map(async (p) => { const name = String(p).split(/[\/]/).pop(); return { name, id: await this.transcribeFile(name) }; })); },
+    onFilesDropped() { return () => {}; },
+    async listMics() { return { devices: [{ id: 'mic-1', name: 'Microfone (exemplo)', default: true }], selected: 'default' }; },
+    async micTestStart() {
+      clearInterval(this._micTimer);
+      this._micTimer = setInterval(() => emit('audio:level', { source: 'test', level: Math.random() * 0.12 }), 128);
+      return { fellBack: false };
+    },
+    async micTestStop() { clearInterval(this._micTimer); },
+    async meetingStart() {
+      this._meetingAt = Date.now();
+      clearInterval(this._meetingTimer);
+      this._meetingTimer = setInterval(() => emit('audio:level', { source: 'meeting', level: Math.random() * 0.12 }), 128);
+      return { alreadyRunning: false, micFellBack: false };
+    },
+    async meetingStatus() { return this._meetingAt ? { active: true, elapsedMs: Date.now() - this._meetingAt } : { active: false, elapsedMs: 0 }; },
+    async meetingStop({ title = '' } = {}) {
+      clearInterval(this._meetingTimer);
+      const ms = this._meetingAt ? Date.now() - this._meetingAt : 0;
+      this._meetingAt = 0;
+      return { id: await this.transcribeFile(title, null, Math.max(ms, 20000)), warning: null };
+    },
+    async meetingCancel() { clearInterval(this._meetingTimer); this._meetingAt = 0; },
+    // Barra de título desenhada em HTML: no navegador os botões não fazem nada.
+    async windowMinimize() {},
+    async windowToggleMaximize() {},
+    async windowClose() {},
+    async windowToggleFullscreen() {},
+    async windowIsFullscreen() { return false; },
+    async windowIsMaximized() { return false; },
+    onCommand() {},
+    onLevel() {},
     async summarize(id) {
       await wait(900);
       const n = notes.find((x) => x.id === id);

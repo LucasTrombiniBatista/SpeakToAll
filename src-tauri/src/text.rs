@@ -1,5 +1,5 @@
 // Tratamento do texto transcrito: `cleanTranscript`, `joinSegments` e `postProcess` de
-// `src/main/engine.js`, com a mesma saída (a paridade é testada contra o JS em tests/compat_text.rs).
+// `test/reference/engine.js`, com a mesma saída (a paridade é testada contra o JS em tests/compat_text.rs).
 
 use std::sync::OnceLock;
 

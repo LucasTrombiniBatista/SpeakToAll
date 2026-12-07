@@ -1,5 +1,5 @@
 const api = window.wp;
-const { fmtClock, fileToWav, createRecorder, openMic } = window.staAudio;
+const { fmtClock } = window.staAudio;
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -100,11 +100,10 @@ function applyTheme() {
   else document.documentElement.dataset.theme = settings.theme;
 }
 
-/* ---------- barra de título (só Tauri) ---------- */
-// No Tauri a janela abre sem decoração (`decorations: false`): os botões de minimizar,
-// maximizar/restaurar e fechar são os desta faixa. No Electron a classe nunca entra e os
-// botões continuam escondidos, com os nativos no titleBarOverlay.
-function setupTauriWindow() {
+/* ---------- barra de título ---------- */
+// A janela abre sem decoração (`decorations: false`): os botões de minimizar,
+// maximizar/restaurar e fechar são os desta faixa.
+function setupWindow() {
   document.documentElement.classList.add('tauri');
   const bar = $('.titlebar');
   const warn = (action) => (error) => console.warn(`[wp-tauri] ${action} falhou`, error);
@@ -125,8 +124,7 @@ function setupTauriWindow() {
     } catch (error) { console.warn('[wp-tauri] estado de maximizado falhou', error); }
   };
 
-  // Diferença intencional em relação ao Electron: lá o F11 alterna a tela cheia sem mudar a
-  // preferência salva e o Esc não sai da tela cheia. Aqui o Esc também sai e, ao deixar a tela
+  // F11 alterna a tela cheia e o Esc também sai dela. Ao deixar a tela
   // cheia com `windowMode` salvo em `fullscreen`, gravamos `windowed` para a janela não abrir
   // em tela cheia na próxima vez.
   // O estado é lido pelo evento, não pelo retorno do comando: o Rust só emite
@@ -389,20 +387,9 @@ function renderJob(job, container) {
 }
 api.on('jobs:update', (job) => renderJob(job));
 
-async function importFiles(files) {
-  for (const f of files) {
-    try {
-      const { wav, durationMs } = await fileToWav(f);
-      const id = await api.transcribeFile(f.name, wav, durationMs);
-      if (id && !jobEls.has(id)) renderJob({ id, name: f.name, status: 'queued', progress: 0, segments: [] });
-    } catch (err) {
-      toast(t('js.read-failed', { name: f.name }, 'Não foi possível ler {name}'));
-    }
-  }
-}
 const dz = $('#dropzone');
-if (api.isTauri) {
-  // No Tauri o Rust decodifica o arquivo (mp3, m4a, wav, ogg, flac): o renderer só manda o caminho e
+{
+  // O Rust decodifica o arquivo (mp3, m4a, wav, ogg, flac): o renderer só manda o caminho e
   // recebe o id da nota. O áudio não passa pela ponte e o WebView2 não precisa decodificar nada.
   const showImported = (results) => {
     for (const r of results || []) {
@@ -422,11 +409,6 @@ if (api.isTauri) {
     leave: () => dz.classList.remove('over'),
     drop: (paths) => { dz.classList.remove('over'); if (paths.length && !$('[data-view="import"]').hidden) importWith(() => api.importAudioPaths(paths)); },
   });
-} else {
-  $('#file-input').addEventListener('change', (e) => { importFiles([...e.target.files]); e.target.value = ''; });
-  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); importFiles([...e.dataTransfer.files]); });
 }
 
 /* ---------- reunião ---------- */
@@ -445,7 +427,7 @@ function setMeetingUi(live) {
   $('#meeting-mic').disabled = live;
 }
 
-// Relógio e barras da reunião, iguais nos dois caminhos. `levels` recebe um RMS por bloco de 128 ms.
+// Relógio e barras da reunião. `levels` recebe um RMS por bloco de 128 ms.
 function runMeetingClock(levels, elapsedMs = 0) {
   const t0 = performance.now() - elapsedMs;
   const tick = () => {
@@ -458,49 +440,29 @@ function runMeetingClock(levels, elapsedMs = 0) {
   tick();
 }
 
+// Som do sistema e microfone são capturados pelo Rust (o WebView2 não entrega o áudio do sistema).
 async function startMeeting() {
-  if (api.isTauri) return startMeetingNative();
-  const streams = [];
-  try {
-    const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    display.getVideoTracks().forEach((tr) => tr.stop());
-    if (display.getAudioTracks().length) streams.push(new MediaStream(display.getAudioTracks()));
-  } catch {}
-  if ($('#meeting-mic').checked) {
-    try { streams.push((await openMic(settings.micDevice, { processing: false })).stream); } catch {}
-  }
-  if (!streams.length) return toast(t('js.no-audio-source', {}, 'Nenhuma fonte de áudio disponível'));
-
-  const levels = [];
-  const rec = await createRecorder(streams, (lv) => levels.push(lv));
-  meeting = { rec, timer: null };
-  setMeetingUi(true);
-  runMeetingClock(levels);
-}
-
-// Tauri: som do sistema e microfone são capturados pelo Rust (o WebView2 não entrega o áudio do sistema).
-async function startMeetingNative() {
   const levels = [];
   const off = api.on('audio:level', ({ source, level }) => { if (source === 'meeting') levels.push(level); });
   try {
     const started = await api.meetingStart({ mic: $('#meeting-mic').checked });
-    if (started.alreadyRunning) { off(); return resumeMeetingNative(started.elapsedMs); }
+    if (started.alreadyRunning) { off(); return resumeMeeting(started.elapsedMs); }
     if (started.micFellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
   } catch (err) {
     off();
     return toast(errMsg(err));
   }
-  meeting = { native: true, off, timer: null };
+  meeting = { off, timer: null };
   setMeetingUi(true);
   runMeetingClock(levels);
 }
 
 // A janela recarregou no meio de uma reunião: o Rust continua gravando, então volta ao modo ao vivo.
-async function resumeMeetingNative(elapsedMs) {
+async function resumeMeeting(elapsedMs) {
   if (meeting) return;
   const levels = [];
   const off = api.on('audio:level', ({ source, level }) => { if (source === 'meeting') levels.push(level); });
-  meeting = { native: true, off, timer: null };
+  meeting = { off, timer: null };
   setMeetingUi(true);
   runMeetingClock(levels, elapsedMs);
 }
@@ -512,28 +474,20 @@ async function stopMeeting() {
   meeting = null;
   const title = $('#meeting-title').value.trim() || `${t('reuniao.reuniao', {}, 'Reunião')} ${new Date().toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}`;
   let id = null;
-  if (current.native) {
-    current.off();
-    setMeetingUi(false);
-    // O Rust fecha o WAV, mixa as trilhas e põe na fila (a reunião vira nota como o `meeting:done`).
-    try {
-      const stopped = await api.meetingStop({ title });
-      id = stopped && stopped.id;
-      if (stopped && stopped.warning) toast(t('js.meeting-partial', {}, 'A gravação foi interrompida por um erro; só parte da reunião foi guardada.'));
-    } catch (err) { toast(errMsg(err)); }
-  } else {
-    const { wav, durationMs } = await current.rec.stop();
-    setMeetingUi(false);
-    id = await api.meetingDone(wav, { title, durationMs });
-  }
+  current.off();
+  setMeetingUi(false);
+  // O Rust fecha o WAV, mixa as trilhas e põe na fila (a reunião vira nota como o `meeting:done`).
+  try {
+    const stopped = await api.meetingStop({ title });
+    id = stopped && stopped.id;
+    if (stopped && stopped.warning) toast(t('js.meeting-partial', {}, 'A gravação foi interrompida por um erro; só parte da reunião foi guardada.'));
+  } catch (err) { toast(errMsg(err)); }
   if (id) renderJob({ id, name: title, status: 'queued', progress: 0, segments: [] }, $('#meeting-jobs'));
   $('#meeting-clock').textContent = '00:00:00';
 }
-if (api.isTauri) {
-  // A reunião terminou sozinha (limite de 4 h ou erro de captura): guarda o que foi gravado.
-  api.on('meeting:ended', () => { if (meeting && meeting.native) stopMeeting(); });
-  api.meetingStatus().then((s) => { if (s.active) resumeMeetingNative(s.elapsedMs); }).catch(() => {});
-}
+// A reunião terminou sozinha (limite de 4 h ou erro de captura): guarda o que foi gravado.
+api.on('meeting:ended', () => { if (meeting) stopMeeting(); });
+api.meetingStatus().then((s) => { if (s.active) resumeMeeting(s.elapsedMs); }).catch(() => {});
 $('#meeting-btn').addEventListener('click', () => (meeting ? stopMeeting() : startMeeting()));
 
 /* ---------- enviar ao Obsidian ---------- */
@@ -680,20 +634,8 @@ async function saveSetting(key, value) {
 
 // Preenche todos os seletores de microfone (Configurações e onboarding).
 // Antes da permissão de mic o Chromium não entrega os nomes; por isso roda de novo depois dela.
+// A lista vem do Rust (ids do endpoint do Windows). Um `micDevice` antigo do Chromium é migrado lá.
 async function loadMics() {
-  if (api.isTauri) return loadMicsNative();
-  try {
-    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
-    for (const sel of $$('select[data-setting="micDevice"]')) {
-      sel.length = 1;
-      devs.forEach((d, i) => sel.add(new Option(d.label || t('js.mic-n', { n: i + 1 }, 'Microfone {n}'), d.deviceId)));
-      sel.value = settings.micDevice || 'default';
-      if (sel.selectedIndex < 0) sel.value = 'default';
-    }
-  } catch {}
-}
-// Tauri: a lista vem do Rust (ids do endpoint do Windows). Um `micDevice` antigo do Chromium é migrado lá.
-async function loadMicsNative() {
   try {
     const { devices, selected } = await api.listMics();
     for (const sel of $$('select[data-setting="micDevice"]')) {
@@ -859,8 +801,8 @@ async function renderInstalled() {
     const input = el('input');
     input.type = 'checkbox';
     input.checked = p.enabled;
-    // No Tauri, plugin da API antiga (needsUpdate) aparece com o aviso, mas não pode ser ativado.
-    input.disabled = !p.manifest || (api.isTauri && !!p.needsUpdate);
+    // Plugin da API antiga (needsUpdate) aparece com o aviso, mas não pode ser ativado.
+    input.disabled = !p.manifest || !!p.needsUpdate;
     input.setAttribute('aria-label', t('js.enable-plugin', { name: m.name || p.id }, 'Ativar {name}'));
     input.addEventListener('change', () => (input.checked ? api.enablePlugin(p.id) : api.disablePlugin(p.id)));
     toggle.append(input, el('span'));
@@ -1051,20 +993,13 @@ async function runInstall() {
 
 async function startMicTest() {
   const levels = [];
-  let rec;
-  if (api.isTauri) {
-    // Tauri: o Rust abre o microfone e manda os níveis; o dispositivo é o do seletor (já salvo ou ainda não).
-    const off = api.on('audio:level', ({ source, level }) => { if (source === 'test') levels.push(level); });
-    try {
-      const started = await api.micTestStart($('#ob-mic-select').value || 'default');
-      if (started.fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
-    } catch (err) { off(); throw err; }
-    rec = { stop: () => { off(); api.micTestStop().catch(() => {}); } };
-  } else {
-    const { stream, fellBack } = await openMic(settings.micDevice);
-    if (fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
-    rec = await createRecorder([stream], (lv) => levels.push(lv));
-  }
+  // O Rust abre o microfone e manda os níveis; o dispositivo é o do seletor (já salvo ou ainda não).
+  const off = api.on('audio:level', ({ source, level }) => { if (source === 'test') levels.push(level); });
+  try {
+    const started = await api.micTestStart($('#ob-mic-select').value || 'default');
+    if (started.fellBack) toast(t('js.mic-fallback', {}, 'Microfone escolhido não encontrado. Usando o padrão do sistema.'));
+  } catch (err) { off(); throw err; }
+  const rec = { stop: () => { off(); api.micTestStop().catch(() => {}); } };
   const loop = () => { drawBars($('#ob-mic'), levels, getComputedStyle(document.body).getPropertyValue('--sta-cobalt')); obMic.raf = requestAnimationFrame(loop); };
   obMic = { rec, raf: 0 };
   loop();
@@ -1152,7 +1087,7 @@ window.addEventListener('resize', closeCtxMenu);
   [settings, dict] = await Promise.all([api.getSettings(), api.i18n()]);
   applyI18n();
   // Depois de carregar `settings`: o Esc precisa saber o `windowMode` salvo.
-  if (api.isTauri) setupTauriWindow();
+  setupWindow();
   applyTheme();
   renderHotkey();
   bindSettings();
@@ -1169,9 +1104,9 @@ window.addEventListener('resize', closeCtxMenu);
   api.on('settings:changed', (s) => {
     const themeChanged = settings.theme !== s.theme;
     settings = s;
-    // No Tauri o Rust também aplica a janela; aqui repintamos o CSS. Só quando o tema mudou
+    // O Rust também aplica a janela; aqui repintamos o CSS. Só quando o tema mudou
     // (o saveSetting já chama applyTheme, mas pode haver mudança vinda da bandeja).
-    if (api.isTauri && themeChanged) applyTheme();
+    if (themeChanged) applyTheme();
   });
   api.on('plugins:changed', renderPlugins);
   api.on('plugins:notice', ({ name, message }) => toast(`${name}: ${message}`));

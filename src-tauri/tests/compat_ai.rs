@@ -25,7 +25,7 @@ fn repo(path: &str) -> String {
 
 /// Roda um script no Node com `ai.js` e `obsidian.js` e devolve o JSON impresso.
 fn node(script: &str, args: &[&str]) -> Option<Value> {
-    let prelude = format!("const ai = require('{}'); const obsidian = require('{}');\n", repo("src/main/ai.js"), repo("src/main/integrations/obsidian.js"));
+    let prelude = format!("const ai = require('{}'); const obsidian = require('{}');\n", repo("test/reference/ai.js"), repo("test/reference/integrations/obsidian.js"));
     let output = match Command::new("node").arg("-e").arg(prelude + script).args(args).stdin(Stdio::null()).output() {
         Ok(output) => output,
         Err(error) if node_required() => panic!("o Node é obrigatório (CI/SPEAKTOALL_REQUIRE_NODE), mas não rodou: {error}"),

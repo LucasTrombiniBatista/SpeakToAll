@@ -1,6 +1,6 @@
 # Publica o runtime do motor (faster-whisper) num Release próprio, marcado como pré-release
-# para o electron-updater não confundir com as versões do app (ele só olha o "latest").
-# Disparo: tag fw-runtime-v* (ex.: fw-runtime-v1). A versão precisa bater com RUNTIME_VERSION em src/main/engine.js.
+# para os atualizadores não confundirem com as versões do app (eles só olham o "latest").
+# Disparo: tag fw-runtime-v* (ex.: fw-runtime-v1). A versão precisa bater com RUNTIME_VERSION em src-tauri/src/engine/mod.rs.
 name: Runtime do motor
 
 on:

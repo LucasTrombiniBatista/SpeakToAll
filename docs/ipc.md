@@ -1,8 +1,8 @@
 # Contrato IPC (`window.wp`)
 
-Os renderers nunca acessam Node. Tudo passa por `window.wp`, criado no preload com `contextBridge`. O mock (`src/renderer/common/wp-mock.js`) implementa a mesma interface.
+As páginas do app não têm acesso ao sistema. Tudo passa por `window.wp`, criado por `src/renderer/common/wp-tauri.js` sobre o `invoke` e o `listen` do Tauri (`withGlobalTauri`). A convenção: o canal `notes:get` vira o comando Rust `notes_get`; os eventos mantêm o nome do canal (`settings:changed`, `jobs:update`...). Cada comando precisa estar na capability da janela (`src-tauri/capabilities/`) e no `build.rs`. Fora do app (num navegador comum), `src/renderer/common/wp-mock.js` cria um `window.wp` falso com a mesma interface, só para desenvolver a interface.
 
-## Janela principal — chamadas (`ipcRenderer.invoke`)
+## Janela principal — chamadas (`invoke`)
 
 | `window.wp.` | Canal | Retorno |
 |---|---|---|
@@ -18,8 +18,8 @@ Os renderers nunca acessam Node. Tudo passa por `window.wp`, criado no preload c
 | `updateNote(id, patch)` | `notes:update` | nota |
 | `deleteNote(id)` | `notes:delete` | — |
 | `exportNote(id, fmt)` | `notes:export` | abre diálogo "Salvar como"; `true` se salvou |
-| `transcribeFile(name, wav, durationMs)` | `transcribe:start` | id do job/nota |
-| `meetingDone(wav, {title, durationMs})` | `meeting:done` | id do job/nota |
+| `transcribeFile(name, wav, durationMs)` | `transcribe:start` | id do job/nota (WAV binário no corpo do `invoke`; a interface não usa: veja `pickAudioFiles` abaixo) |
+| `meetingDone(wav, {title, durationMs})` | `meeting:done` | id do job/nota (idem; a interface usa `meetingStop`) |
 | `summarize(id)` | `ai:summarize` | `{title, summary}` (já salvo na nota) |
 | `chat(id, messages)` | `ai:chat` | — (resposta chega por `ai:chunk`) |
 | `listModels()` | `ai:models` | ids de `GET /models` do endpoint configurado |
@@ -30,7 +30,7 @@ Os renderers nunca acessam Node. Tudo passa por `window.wp`, criado no preload c
 | `openInObsidian(relPath)` | `obsidian:open` | abre a nota no Obsidian |
 | `captureHotkey()` | `hotkey:capture` | `{label, typing}` (ex.: `"Ctrl+Shift+Space"`; já salvo em `hotkey`/`hotkeyKeys`), `{error:'typing', label}` ou `null` |
 | `cancelHotkeyCapture()` | `hotkey:cancel-capture` | cancela a captura em andamento (a captura também desiste sozinha após 15 s) |
-| `editCommand(cmd)` | `edit:command` | executa `cut`/`copy`/`paste`/`selectAll`/`undo`/`redo` no `webContents` (menu do botão direito) |
+| `editCommand(cmd)` | `edit:command` | executa `cut`/`copy`/`paste`/`selectAll`/`undo`/`redo` no campo focado (menu do botão direito; o `paste` lê o clipboard pelo `tauri-plugin-clipboard-manager`) |
 | `previewOverlay(state)` | `overlay:preview` | mostra o overlay no estado pedido |
 | `openExternal(url)` | `open-external` | só `http(s)://` |
 | `listPlugins()` | `plugins:list` | `[{id, manifest, enabled, loaded, error, commands}]` |
@@ -48,11 +48,13 @@ Os renderers nunca acessam Node. Tudo passa por `window.wp`, criado no preload c
 | `window:shown` | — janela principal reaberta (tray/atalho); o app volta para a aba Notas |
 | `checkUpdates()` / `downloadUpdate()` | `update:check` / `update:download` | status atual |
 | `installUpdate()` | `update:install` | — (fecha, instala em silêncio e reabre) |
+| `windowMinimize()` · `windowToggleMaximize()` · `windowClose()` · `windowToggleFullscreen()` | `window_*` | a barra de título é HTML, estes são os botões dela |
+| `windowIsFullscreen()` · `windowIsMaximized()` | `window_is_*` | `boolean` |
 | `on(event, cb)` | — | função para remover o listener |
 
 ## Janela principal — eventos (`wp.on`)
 
-Só os eventos desta lista são aceitos (allowlist no preload).
+Só os eventos desta lista são aceitos (allowlist em `wp-tauri.js`; um nome fora dela lança erro).
 
 | Evento | Payload |
 |---|---|
@@ -67,9 +69,9 @@ Só os eventos desta lista são aceitos (allowlist no preload).
 | `plugins:notice` | `{pluginId, name, message}` |
 | `update:status` | `{state: 'unsupported' \| 'idle' \| 'checking' \| 'latest' \| 'available' \| 'downloading' \| 'downloaded' \| 'error', version, percent, error}` |
 
-## Tauri: comandos de áudio (Fase 4)
+## Comandos de áudio
 
-No Tauri o áudio é capturado e decodificado em Rust (o WebView2 não entrega o som do sistema) e **nenhum áudio passa pela ponte**: o renderer manda comandos e recebe níveis e ids de nota. Os métodos abaixo só existem em `wp-tauri.js`; o Electron continua usando `getUserMedia`, `transcribeFile` e `meetingDone`.
+O áudio é capturado e decodificado em Rust (o WebView2 não entrega o som do sistema) e **nenhum áudio passa pela ponte**: o renderer manda comandos e recebe níveis e ids de nota.
 
 | `window.wp.` | Comando | Retorno |
 |---|---|---|
@@ -84,19 +86,17 @@ No Tauri o áudio é capturado e decodificado em Rust (o WebView2 não entrega o
 | `importAudioPaths(paths)` | `transcribe_import` | o mesmo, só para caminhos que o Tauri entregou num arraste na janela há menos de 2 min (uso único); recusa UNC/dispositivo, não-arquivos e extensões desconhecidas |
 | `onFilesDropped({enter, leave, drop})` | evento `tauri://drag-drop` | `drop(paths)`; o Tauri trata o arraste antes do HTML, então o `drop` do DOM não dispara |
 
-Eventos extras: `meeting:ended` `{reason: 'limit' | 'error', message}` quando a reunião termina sozinha (limite de 4 h ou erro de captura); a interface então chama `meetingStop` para guardar o que foi gravado. `audio:level` com `{source: 'dictation' | 'meeting' | 'test', level}`, o RMS de cada bloco de 128 ms (a mesma escala do `onLevel` do `createRecorder`).
-
-`transcribeFile` e `meetingDone` continuam existindo no Tauri (WAV binário no corpo do `invoke`), mas a interface não os usa mais.
+Eventos extras: `meeting:ended` `{reason: 'limit' | 'error', message}` quando a reunião termina sozinha (limite de 4 h ou erro de captura); a interface então chama `meetingStop` para guardar o que foi gravado. `audio:level` com `{source: 'dictation' | 'meeting' | 'test', level}`, o RMS de cada bloco de 128 ms.
 
 ## Overlay
 
 | Direção | Canal | Conteúdo |
 |---|---|---|
-| main → overlay | `overlay:command` | `{type: 'start', sounds, micDevice}` · `stop` · `cancel` · `lock` · `transcribing` · `done` · `error` (+ `message`) |
-| overlay → main | `overlay:audio` | `ArrayBuffer` WAV PCM 16-bit mono 16 kHz |
-| overlay → main | `overlay:hide` | — |
+| Rust → overlay | `overlay:command` | `{type: 'start', sounds, opening?, preview?}` · `recording` · `stop` · `cancel` · `lock` · `transcribing` · `done` · `error` (+ `message`), todos com `labels` (textos no idioma da interface) |
+| Rust → overlay | `audio:level` | `{source: 'dictation', level}` |
+| overlay → Rust | `overlay_hide` (`wp.hide()`) | a pílula terminou a animação de saída |
 
-O overlay **sempre** devolve o áudio ao parar; quem descarta gravações < 350 ms é o `dictation.js`.
+O overlay só exibe: quem grava, descarta gravações < 350 ms e transcreve é o módulo `dictation` do Rust.
 
 ## Formatos
 
@@ -120,24 +120,24 @@ O overlay **sempre** devolve o áudio ao parar; quem descarta gravações < 350 
 
 `source`: `dictation` · `import` · `meeting`. Tempos em milissegundos. `obsidianPath` só existe depois de enviar a nota ao Obsidian.
 
-**Configurações** — chaves de `settings.json`: `hotkey`, `hotkeyKeys` (1 a 3 keycodes; `hotkeyCode`/`hotkeyModifiers` antigos são migrados), `hotkeyMode`, `tapToLock`, `micDevice`, `language`, `model`, `threads`, `initialPrompt`, `injectMode`, `sounds`, `saveDictationNotes`, `saveAudio`, `aiBaseUrl`, `aiModel`, `aiApiKey`, `obsidianVault`, `obsidianFolder`, `obsidianCategories` (uma por linha), `obsidianAutoDetect`, `theme`, `uiLanguage`, `startWithWindows` (padrão `true`; `autostartMigrated` marca a migração única da 0.1.9), `closeToTray`, `onboarded`, `chineseVariant`, `enabledPlugins`, `restrictedMode`, `pluginCatalogUrl`.
+**Configurações** — chaves de `settings.json` (padrões em `src-tauri/src/config.rs`): `hotkey`, `hotkeyKeys` (1 a 3 keycodes; `hotkeyCode`/`hotkeyModifiers` antigos são migrados), `hotkeyMode`, `tapToLock`, `micDevice`, `language`, `model`, `threads`, `initialPrompt`, `injectMode`, `sounds`, `saveDictationNotes`, `saveAudio`, `aiBaseUrl`, `aiModel`, `aiApiKey`, `obsidianVault`, `obsidianFolder`, `obsidianCategories` (uma por linha), `obsidianAutoDetect`, `theme`, `uiLanguage`, `startWithWindows` (padrão `true`; `autostartMigrated` marca a migração única da 0.1.9), `closeToTray`, `onboarded`, `chineseVariant`, `enabledPlugins`, `restrictedMode`, `pluginCatalogUrl`.
 
-### Tauri: ditado, atalho e overlay (Fase 5)
+### Ditado, atalho e overlay
 
-No Tauri o ditado inteiro (atalho global, gravação, transcrição, injeção, nota) roda no Rust; o renderer não inicia nem para gravações. Os comandos `dictation_start/stop/cancel` da Fase 4 deixaram de ser comandos do app (saíram do `generate_handler`, do `build.rs` e da capability): o ditado consome o clipe dentro do Rust, nunca por um caminho vindo do renderer. As funções continuam em `audio::commands` só para os testes de áudio.
+O ditado inteiro (atalho global, gravação, transcrição, injeção, nota) roda no Rust; o renderer não inicia nem para gravações. O ditado consome o clipe dentro do Rust, nunca por um caminho vindo do renderer.
 
 | `window.wp.` | Comando | Retorno |
 |---|---|---|
-| `captureHotkey()` | `hotkey_capture` | igual ao Electron: `{label, typing}` (já salvo em `hotkey` e `hotkeyKeys`), `{error: 'typing', label}` ou `null`. Desiste sozinho em 15 s |
+| `captureHotkey()` | `hotkey_capture` | `{label, typing}` (já salvo em `hotkey` e `hotkeyKeys`), `{error: 'typing', label}` ou `null`. Desiste sozinho em 15 s |
 | `cancelHotkeyCapture()` | `hotkey_cancel_capture` | — |
 | `previewOverlay(state)` | `overlay_preview` | `recording` (níveis inventados, some em 4 s), `transcribing`, `done` ou `error` |
 | `hide()` (só no overlay) | `overlay_hide` | a pílula terminou a animação de saída |
 
-O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command` com os tipos do Electron mais dois: `start` com `opening: true` (o microfone ainda abre: texto "Abrindo microfone…", sem bipe nem onda) seguido de `recording` (abriu: bipe e onda). Soltar o atalho antes disso mostra `error` com "O microfone demorou, tente de novo". A pré-visualização manda `start` com `preview: true` e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone nem envia `overlay:audio`. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}` (`recording` só depois de o microfone abrir). Todas as janelas do app, a principal também, usam `--autoplay-policy=no-user-gesture-required` (`windows::BROWSER_ARGS`): o WebView2 exige o mesmo ambiente em todas e o overlay precisa tocar os bipes sem clique.
+O overlay (janela `overlay`, capability própria com só `listen`/`unlisten` e `overlay_hide`) recebe `overlay:command`; `start` com `opening: true` (o microfone ainda abre: texto "Abrindo microfone…", sem bipe nem onda) seguido de `recording` (abriu: bipe e onda). Soltar o atalho antes disso mostra `error` com "O microfone demorou, tente de novo". A pré-visualização manda `start` com `preview: true` e os níveis pelo evento `audio:level` (`source: 'dictation'`). Os bipes são Web Audio na própria página; ela não abre microfone. `dictation:state` segue `{state: 'idle' | 'recording' | 'transcribing' | 'needs-setup'}` (`recording` só depois de o microfone abrir). Todas as janelas do app, a principal também, usam `--autoplay-policy=no-user-gesture-required` (`windows::BROWSER_ARGS`): o WebView2 exige o mesmo ambiente em todas e o overlay precisa tocar os bipes sem clique.
 
-### Tauri: plugins e loja (Fase 6)
+### Plugins e loja
 
-Os métodos de plugins e loja do `window.wp` são os mesmos do Electron, agora sobre comandos do Rust. A lista de plugins ganhou `needsUpdate` (plugin da API 1: aparece com o aviso e não pode ser ativado). As falhas chegam como texto no `catch` do `invoke`, sem o prefixo do `ipcMain`.
+A lista de plugins traz `needsUpdate` (plugin da API 1: aparece com o aviso e não pode ser ativado). As falhas chegam como texto no `catch` do `invoke`.
 
 | `window.wp.` | Comando | Retorno |
 |---|---|---|

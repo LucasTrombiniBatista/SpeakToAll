@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { extractJson } = require('../src/main/ai');
+const { extractJson } = require('./reference/ai');
 
 test('extractJson lê JSON dentro de cerca de código', () => {
   assert.deepStrictEqual(extractJson('```json\n{"a":"}"}\n```'), { a: '}' });

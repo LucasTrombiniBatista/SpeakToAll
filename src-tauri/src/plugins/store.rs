@@ -1,5 +1,5 @@
 //! Loja: catálogo (JSON num repositório) e instalador a partir da última release do GitHub de cada
-//! plugin. Porte de `src/main/plugins/store.js`, com as mesmas verificações. A loja não hospeda
+//! plugin. Porte de `test/reference/plugins/store.js`, com as mesmas verificações. A loja não hospeda
 //! código; o catálogo só aponta para o repositório do autor.
 //!
 //! Formato da release: os assets `manifest.json` e `main.js` (o mesmo do Electron). Como extra, um

@@ -61,7 +61,7 @@ const titles = texts.map((text) => notes.create({ text }).title);
 
 console.log(JSON.stringify({ ids: { a: a.id, b: b.id, c: c.id }, initial, exported, list, afterUpdate, afterUpdateExport, srt, titles }));
 "#;
-    let notes_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/main/notes.js").to_string_lossy().replace('\\', "/");
+    let notes_js = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/reference/notes.js").to_string_lossy().replace('\\', "/");
     let output = match Command::new("node").arg("-e").arg(script).arg(notes_js).arg(dir).stdin(Stdio::null()).output() {
         Ok(output) => output,
         Err(error) if node_required() => {

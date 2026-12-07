@@ -4,8 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const config = require('../src/main/config');
-const store = require('../src/main/plugins/store');
+const config = require('./reference/config');
+const store = require('./reference/plugins/store');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sta-'));
 

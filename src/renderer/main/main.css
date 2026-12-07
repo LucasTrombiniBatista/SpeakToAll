@@ -9,9 +9,8 @@
 .fullscreen .titlebar { display: none; }
 .fullscreen .app { height: 100vh; }
 
-/* Barra de título do Tauri: a janela não tem decoração nativa, então os botões de minimizar,
-   maximizar/restaurar e fechar são desenhados aqui, na mesma faixa de 36px. No Electron os
-   botões nativos ficam no titleBarOverlay e estes continuam escondidos. */
+/* Barra de título: a janela não tem decoração nativa, então os botões de minimizar,
+   maximizar/restaurar e fechar são desenhados aqui, na mesma faixa de 36px. */
 .titlebar-buttons { display: none; height: 100%; }
 .tauri .titlebar-buttons { display: flex; }
 .titlebar-btn {

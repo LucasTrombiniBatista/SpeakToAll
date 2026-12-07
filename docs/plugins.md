@@ -2,7 +2,7 @@
 
 Plugins estendem o SpeakToAll sem mexer no código do app. O modelo segue o do Obsidian: cada plugin é uma pasta com um manifest e um `main.js`, recebe uma API controlada e tudo que ele registra é desfeito ao ser desativado. A loja é só um índice JSON que aponta para as releases do GitHub de cada autor.
 
-> **API 2 (app Tauri).** O código do plugin roda numa janela oculta do app (um webview), não mais no Node. Plugins da API 1, que usam `require('fs')` ou outros módulos do Node, não carregam mais: veja o [guia de migração](#migrar-da-api-1-para-a-api-2).
+> **API 2.** O código do plugin roda numa janela oculta do app (um webview), sem Node. Plugins da API 1 (das versões 0.1.x, que usavam `require('fs')` ou outros módulos do Node) não carregam mais: veja o [guia de migração](#migrar-da-api-1-para-a-api-2).
 
 ## Onde ficam
 
@@ -106,7 +106,7 @@ O catálogo fica em `pluginCatalogUrl`, por padrão `https://raw.githubuserconte
 
 ## Segurança
 
-O código roda numa janela do app, separada da interface, com uma capability própria: ela só enxerga os comandos da API de plugins (`plugin_*`: dados do próprio plugin, notas, configurações seguras, aviso) e **não escuta nenhum evento** do app, então não vê configurações como a chave da IA nem chama os comandos da interface. Isso é mais restrito que a API 1 (que tinha o acesso total do Node), e cada plugin roda no **próprio `<iframe sandbox="allow-scripts">`** (origem opaca, sem `__TAURI__`): ele não enxerga a página host nem outros plugins e só fala com o app por `postMessage`; quem chama o IPC é a página host, sempre com o id do iframe de origem. A janela também não navega para outro endereço nem abre janelas. Isso **não é uma sandbox de rede**: um plugin pode usar `fetch` para qualquer endereço, e como a origem do iframe é opaca (`Origin: null`), servidores sem CORS aberto (`Access-Control-Allow-Origin: *`) respondem ao navegador mas ele não entrega a resposta ao plugin; APIs públicas típicas (com CORS aberto) funcionam. O `processText` das importações e reuniões também passa pelos plugins, como no Electron; uma cadeia de plugins tem no máximo 3 s (2 s por plugin). As defesas continuam sendo a revisão do catálogo, o aviso de permissões antes de instalar, o kill switch e o Modo restrito. Os textos vindos de manifests e do catálogo são renderizados com `textContent`.
+O código roda numa janela do app, separada da interface, com uma capability própria: ela só enxerga os comandos da API de plugins (`plugin_*`: dados do próprio plugin, notas, configurações seguras, aviso) e **não escuta nenhum evento** do app, então não vê configurações como a chave da IA nem chama os comandos da interface. Isso é mais restrito que a API 1 (que tinha o acesso total do Node), e cada plugin roda no **próprio `<iframe sandbox="allow-scripts">`** (origem opaca, sem `__TAURI__`): ele não enxerga a página host nem outros plugins e só fala com o app por `postMessage`; quem chama o IPC é a página host, sempre com o id do iframe de origem. A janela também não navega para outro endereço nem abre janelas. Isso **não é uma sandbox de rede**: um plugin pode usar `fetch` para qualquer endereço, e como a origem do iframe é opaca (`Origin: null`), servidores sem CORS aberto (`Access-Control-Allow-Origin: *`) respondem ao navegador mas ele não entrega a resposta ao plugin; APIs públicas típicas (com CORS aberto) funcionam. O `processText` das importações e reuniões também passa pelos plugins; uma cadeia de plugins tem no máximo 3 s (2 s por plugin). As defesas continuam sendo a revisão do catálogo, o aviso de permissões antes de instalar, o kill switch e o Modo restrito. Os textos vindos de manifests e do catálogo são renderizados com `textContent`.
 
 ## Exemplo
 
@@ -114,7 +114,7 @@ O código roda numa janela do app, separada da interface, com uma capability pr�
 
 ## Migrar da API 1 para a API 2
 
-O Tauri não tem Node, então os plugins deixaram de rodar no processo main. O que muda:
+O app não tem Node, então os plugins não rodam mais num processo de backend. O que muda em relação à API 1 (versões 0.1.x):
 
 1. **Manifest**: acrescente `"apiVersion": 2`. Se o plugin usa a API nova do app, suba também o `minAppVersion` para `0.1.12` ou mais.
 2. **Nada de módulos do Node**: remova `require('fs')`, `require('path')`, `require('os')`, `child_process` etc.
@@ -128,7 +128,6 @@ O Tauri não tem Node, então os plugins deixaram de rodar no processo main. O q
 
 Plugins da API 1 já instalados continuam na pasta e aparecem na aba Instalados como "precisa de atualização"; basta o autor publicar uma versão com `apiVersion: 2` e usar **Atualizar** na aba Atualizações. Um plugin que declara `apiVersion: 2` mas ainda chama `require` falha no carregamento com uma mensagem clara, sem derrubar nada.
 
-O app Electron (versões até a 0.1.12) continua com a API 1; um plugin pode ser publicado com `apiVersion: 2` e, se não usar nada do Node, funciona nos dois.
 
 ## Próximos passos
 

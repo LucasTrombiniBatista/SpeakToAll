@@ -1,5 +1,5 @@
 //! Manifest de plugin: validação e versões. Porte de `validateManifest` e `cmpVersion` de
-//! `src/main/plugins/index.js`, com as mesmas mensagens (a paridade é testada via Node).
+//! `test/reference/plugins/index.js`, com as mesmas mensagens (a paridade é testada via Node).
 
 use std::sync::OnceLock;
 

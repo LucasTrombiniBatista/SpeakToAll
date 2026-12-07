@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildMarkdown, safeFolder } = require('../src/main/integrations/obsidian');
+const { buildMarkdown, safeFolder } = require('./reference/integrations/obsidian');
 
 test('título com quebra de linha vira um único H1', () => {
   const md = buildMarkdown({ title: 'T\n# x', body: 'b' });

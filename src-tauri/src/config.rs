@@ -1,6 +1,6 @@
 // Configurações persistidas em settings.json, dentro da pasta de dados.
 //
-// Porte de `src/main/config.js`: mesmos padrões, mesmas migrações e o mesmo texto no disco,
+// Porte de `test/reference/config.js`: mesmos padrões, mesmas migrações e o mesmo texto no disco,
 // porque o app Electron continua lendo e gravando esse arquivo durante a transição.
 //
 // Diferenças conhecidas e aceitas em relação ao JS:
@@ -25,7 +25,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 const OLD_CATALOG_URL: &str = "https://raw.githubusercontent.com/speaktoall/plugins/main/plugins.json";
 const CATALOG_URL: &str = "https://raw.githubusercontent.com/LucasTrombiniBatista/SpeakToAll/main/plugins.json";
 
-/// Valores padrão: linha por linha, os mesmos de `DEFAULTS` em `src/main/config.js`.
+/// Valores padrão: linha por linha, os mesmos de `DEFAULTS` em `test/reference/config.js`.
 /// A ordem é a mesma, porque ela é a ordem das chaves no arquivo gravado.
 ///
 /// - `windowMode`: `windowed` | `maximized` | `fullscreen`
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn padroes_sao_os_mesmos_do_config_js() {
-        let script = format!("console.log(JSON.stringify(require('{}').DEFAULTS))", repo_path("src/main/config.js"));
+        let script = format!("console.log(JSON.stringify(require('{}').DEFAULTS))", repo_path("test/reference/config.js"));
         let Some(json) = node(&script, "") else {
             eprintln!("aviso: Node não encontrado; paridade dos padrões com config.js não conferida");
             return;

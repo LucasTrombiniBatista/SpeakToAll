@@ -1,5 +1,6 @@
 # Release do app Tauri (a partir da 0.2.0): gera o instalador NSIS, o `.sig` do atualizador e o
-# `latest.json`, e publica tudo no GitHub Release da tag. Fica separado do `release.yml`, que é o do Electron.
+# `latest.json`, e publica tudo no GitHub Release da tag. Também anexa um `latest.yml` (ponte para os clientes
+# 0.1.x, que ainda usam o electron-updater: ver docs/desenvolvimento.md). O workflow do Electron foi removido.
 #
 # Só roda por tag `v0.2.*` ou manualmente. Segredos do repositório (ver docs/desenvolvimento.md):
 #   TAURI_SIGNING_PRIVATE_KEY           conteúdo do arquivo %USERPROFILE%\.tauri\speaktoall.key
@@ -67,3 +68,16 @@ jobs:
           # latest.json: é o que o atualizador do app lê (endpoint do tauri.conf.json).
           includeUpdaterJson: true
           args: --bundles nsis
+
+      # Ponte para o electron-updater dos clientes 0.1.x: ele lê o latest.yml do último Release e roda o
+      # instalador apontado nele (o hook NSIS remove o Electron). sha512 e size saem do setup gerado.
+      - name: Anexar o latest.yml (ponte do Electron)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          setup="src-tauri/target/release/bundle/nsis/SpeakToAll_${version}_x64-setup.exe"
+          node scripts/gerar-latest-yml.js "$setup" latest.yml "$version"
+          cat latest.yml
+          gh release upload "$TAG" latest.yml --clobber

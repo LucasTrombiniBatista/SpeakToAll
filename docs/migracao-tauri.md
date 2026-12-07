@@ -1,7 +1,6 @@
 # Plano de migração: Electron → Tauri 2 (Rust)
 
-> **Status:** proposta (dezembro de 2026). Nenhuma linha de código migrada ainda.
-> Este documento é a fonte de verdade da migração. Cada fase vira uma ou mais PRs, e o documento é atualizado junto com elas.
+> **Status:** migração concluída no código (Fases 0 a 7, versão 0.2.0): o Electron foi removido do repositório. Falta validar a ponte de atualização com uma instalação real da 0.1.12 e a assinatura Authenticode (ver Fase 7). Este documento agora é o histórico e a justificativa das decisões; a descrição atual do app está em [arquitetura.md](arquitetura.md) e [modulos.md](modulos.md). As seções abaixo (inclusive a tabela "Electron hoje") descrevem o ponto de partida, e os caminhos `src/main`, `src/preload` e o `wp-mock` do Electron citados nelas já não existem (o JS de referência ficou em `test/reference/`).
 
 ## 1. Objetivo
 
@@ -310,12 +309,12 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - [x] NSIS do Tauri com ícones, sidebar (`build/installerSidebar.bmp`), atalho, escolha de pasta, executar ao terminar
 - [x] Hook NSIS que remove o app Electron preservando `%APPDATA%\speaktoall` (D7)
 - [x] `tauri-plugin-updater` + `latest.json` no release + chave de assinatura no secret do repositório
-- [ ] Assinatura Authenticode (D8)
+- [ ] Assinatura Authenticode (D8): **não feita** (precisa de um certificado de assinatura de código, que o projeto ainda não tem); o instalador e o executável seguem sem assinatura e o SmartScreen mostra "editor desconhecido"
 - [x] `autostart` com `--hidden` e migração do estado de `startWithWindows`
 - [x] GitHub Action de release (`tauri-apps/tauri-action`)
-- [ ] Ponte (parte 2, **pendente**): publicar uma última versão Electron (`0.1.x`) cujo release traga um `latest.yml` apontando para o instalador Tauri, com `sha512` (base64) e `size` do `SpeakToAll_0.2.0_x64-setup.exe` e a URL dele. O `electron-updater` baixa esse setup e o roda; o hook NSIS remove o Electron. Nada disso foi feito na parte 1
-- [ ] Remover `src/main`, `src/preload`, `electron`, `electron-builder`, `electron-updater`, `uiohook-napi` (isso também zera os alertas do Dependabot de `tar`/`minimatch`)
-- [ ] Atualizar **toda** a documentação: `arquitetura.md`, `modulos.md`, `ipc.md`, `desenvolvimento.md`, `plugins.md`, os três READMEs
+- [x] Ponte (parte 2), **sem lançar nova versão Electron**: o `release-tauri.yml` gera e anexa ao Release um `latest.yml` no formato do electron-builder (`scripts/gerar-latest-yml.js`, com `sha512` em base64 e `size` do `SpeakToAll_<v>_x64-setup.exe`). O `electron-updater` dos clientes 0.1.x lê o `latest.yml` do último Release e roda o instalador do Tauri com `--updated /S` (e `--force-run` ao reiniciar pelo aviso); o NSIS do Tauri aceita `/S`, ignora `--updated` e o hook `NSIS_HOOK_POSTINSTALL` reabre o app com `--force-run`. Não há `publisherName` no `app-update.yml` (app sem assinatura), então o `electron-updater` não exige assinatura do instalador. Conferido no código do `electron-updater` 6.8.11 e com o macro do hook compilado à parte; **não testado de ponta a ponta** com uma instalação real da 0.1.12 baixando de um Release (nunca instalado sobre a instalação real)
+- [x] Remover `src/main`, `src/preload`, `electron`, `electron-builder`, `electron-updater`, `uiohook-napi` e o `release.yml` do Electron (isso também zera os alertas do Dependabot de `tar`/`minimatch`). O `server.py` foi para `src-tauri/resources/fw/`; o JS usado pelos testes de paridade do Rust ficou em `test/reference/` (ver [desenvolvimento.md](desenvolvimento.md#testes-automatizados)); o `wp-mock.js` ficou, porque as capturas do README e o desenvolvimento da interface num navegador ainda o usam
+- [x] Atualizar **toda** a documentação: `arquitetura.md`, `modulos.md`, `ipc.md`, `desenvolvimento.md`, `plugins.md`, `integracoes.md`, os três READMEs
 - **Pronto quando:** uma máquina com a 0.1.12 instalada atualiza sozinha para a 0.2.0, mantém notas, modelo e configurações, e dita na primeira tentativa.
 
 ## 7. Checklist de paridade (teste manual antes do lançamento)

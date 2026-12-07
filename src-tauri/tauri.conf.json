@@ -24,7 +24,7 @@
     ],
     "resources": {
       "../src/common/locales/*.json": "locales/",
-      "../src/main/fw/server.py": "fw/server.py"
+      "resources/fw/server.py": "fw/server.py"
     },
     "createUpdaterArtifacts": true,
     "publisher": "Lucas Trombini B",

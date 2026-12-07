@@ -1,6 +1,6 @@
 // IA opcional via endpoint compatível com OpenAI (padrão: Ollama em localhost:11434/v1).
 //
-// Porte de `src/main/ai.js`: mesmos prompts, mesmos parâmetros e as mesmas mensagens de erro.
+// Porte de `test/reference/ai.js`: mesmos prompts, mesmos parâmetros e as mesmas mensagens de erro.
 // O streaming é lido como SSE e cada pedaço vira o evento `ai:chunk` (`{delta}`, `{error}` ou
 // `{done:true}`). Um chat novo cancela o anterior, como o `AbortController` do Electron.
 

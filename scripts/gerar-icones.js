@@ -1,4 +1,5 @@
-// Gera os PNG/ICO do ícone a partir de assets/*.svg. Rodar com: npx electron scripts/gerar-icones.js
+// Gera os PNG/ICO do ícone a partir de assets/*.svg. O Electron NÃO é dependência do projeto: é só a ferramenta de renderização.
+// Rodar com: npx -p electron electron scripts/gerar-icones.js
 const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('fs');
 const os = require('os');
