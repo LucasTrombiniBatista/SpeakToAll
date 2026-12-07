@@ -2,6 +2,7 @@
 // Porte de `src/main/main.js` no que já existe nesta fase.
 
 pub mod ai;
+pub mod autostart;
 pub mod audio;
 pub mod commands;
 pub mod config;
@@ -19,6 +20,7 @@ pub mod paths;
 pub mod plugins;
 pub mod text;
 pub mod tray;
+pub mod updater;
 pub mod windows;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -66,6 +68,9 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN_ARG]).build())
         // Links externos (`open-external`) passam pelo navegador padrão do sistema.
         .plugin(tauri_plugin_opener::init())
+        // Atualização pelo `latest.json` do GitHub Releases (endpoint e chave pública no tauri.conf.json).
+        // As funções JS do plugin não são liberadas a nenhuma janela: tudo passa por `updater.rs`.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Colar pelo menu do botão direito: o WebView2 bloqueia `execCommand('paste')` e a API
         // `navigator.clipboard` pede permissão ao usuário. O plugin lê o texto pelo Rust.
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -98,6 +103,10 @@ pub fn run() {
             commands::obsidian_suggest,
             commands::obsidian_write,
             commands::obsidian_open,
+            updater::update_status,
+            updater::update_check,
+            updater::update_download,
+            updater::update_install,
             commands::engine_status,
             commands::engine_hardware,
             commands::engine_install,
@@ -235,6 +244,11 @@ pub fn run() {
                 eprintln!("[atalho] não foi possível instalar o atalho global: {error}");
             }
 
+            // Atualizador (Fase 7): só no app instalado; a checagem silenciosa segue o `autoCheckUpdates`.
+            let update_service = updater::UpdateService::new(app.handle().clone(), updater::supported(), updater::endpoint_override());
+            update_service.schedule(settings(app.handle()).is_truthy("autoCheckUpdates"));
+            app.manage(update_service);
+
             // Plugins (Fase 6): lê a pasta agora; a janela oculta só nasce se houver plugin ativo.
             plugins::app::init(app.handle(), &data_dir);
             tray::create(app.handle())?;
@@ -280,6 +294,9 @@ pub fn run() {
                 if let Some(jobs) = app.try_state::<Arc<Jobs>>() {
                     jobs.shutdown();
                 }
+                if let Some(updates) = app.try_state::<Arc<updater::UpdateService<tauri::Wry>>>() {
+                    updates.stop();
+                }
                 // Mata o servidor do motor e as transcrições de arquivo: nenhum python.exe fica para trás.
                 if let Some(engine) = app.try_state::<Arc<Engine>>() {
                     engine.shutdown();
@@ -314,6 +331,13 @@ pub(crate) fn sync_autostart<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let enabled = settings(app).is_truthy("startWithWindows");
+    // A entrada do Electron (outro nome e caminho) sai antes: nunca ficam duas, nem uma apontando para um app removido.
+    if let Ok(exe) = std::env::current_exe() {
+        let removed = autostart::remove_legacy(autostart::RUN_KEY, &app.package_info().name, &exe, &app.config().identifier);
+        if !removed.is_empty() {
+            eprintln!("[autostart] entrada antiga removida: {}", removed.join(", "));
+        }
+    }
     let manager = app.autolaunch();
     let result = if enabled { manager.enable() } else { manager.disable() };
     if let Err(error) = result {

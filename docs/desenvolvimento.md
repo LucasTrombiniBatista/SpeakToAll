@@ -27,6 +27,25 @@ cargo clippy --all-targets -- -D warnings
 - **Paridade no CI:** com `CI` ou `SPEAKTOALL_REQUIRE_NODE` definido, os testes de paridade falham se o Node não rodar.
 - **Diferença intencional:** no Tauri, sair da tela cheia pelo F11/Esc grava `windowMode: 'windowed'`; no Electron o F11 não muda a preferência.
 
+### Instalador, atualização e release do Tauri (Fase 7)
+
+```bash
+cd src-tauri
+# Chave privada do atualizador (fora do repositório). Sem senha, a variável fica vazia.
+export TAURI_SIGNING_PRIVATE_KEY_PATH="$USERPROFILE/.tauri/speaktoall.key" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+CARGO_BUILD_JOBS=2 cargo tauri build --bundles nsis
+```
+
+Gera, em `src-tauri/target/release/bundle/nsis/`, o `SpeakToAll_<versão>_x64-setup.exe` e o `.exe.sig` (assinatura minisign que o app confere antes de instalar). Sem a chave, o build falha no fim, depois de criar o instalador.
+
+- **Instalador NSIS** (`bundle.windows.nsis`): por usuário (`%LOCALAPPDATA%\SpeakToAll`, sem admin), escolha de pasta, atalhos no menu Iniciar e na área de trabalho com o nome `SpeakToAll`, "Executar SpeakToAll" no fim, ícone e imagem lateral de `build/` (`installerSidebar.bmp`, 164x314), idioma pelo do Windows (pt-BR, en ou zh-CN). WebView2 ausente é baixado pelo bootstrapper da Microsoft.
+- **Transição do Electron** (`build/installer-hooks.nsh`, hook `NSIS_HOOK_PREINSTALL`): se existir a instalação por usuário do Electron (chave de desinstalação `3ec74274-66a8-519e-9e96-f771a1fd0f15`, o UUID v5 do appId), o instalador encerra os processos dela, roda o `Uninstall SpeakToAll.exe /S /KEEP_APP_DATA --updated` esperando o fim e remove a pasta. `%APPDATA%\speaktoall` nunca é tocado, nem pelo desinstalador do Tauri (a caixa "apagar dados" dele só limpa as pastas `com.lucastrombini.speaktoall`, que guardam o cache do WebView2).
+- **Início com o Windows:** o valor do Electron em `HKCU\...\Run` (`com.lucastrombini.speaktoall`) é removido por `src-tauri/src/autostart.rs` e o do Tauri (`SpeakToAll` com `--hidden`) é gravado de acordo com `startWithWindows`. Só no app instalado; `cargo run` não mexe no registro.
+- **Atualizador** (`src-tauri/src/updater.rs`): lê `https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest/download/latest.json`, checa no início e a cada 6 h (`autoCheckUpdates`), baixa sozinho e confere a assinatura; "Reiniciar e instalar" roda o instalador em modo silencioso (`/S`) e reabre o app. Mesmos estados e eventos do `updater.js` (`update:status`, `update:notice`). Diferença: não instala ao sair, só quando o usuário pede. Em `cargo run` fica `unsupported`; para testar com um `latest.json` local use um build de debug com `SPEAKTOALL_UPDATE_URL=http://127.0.0.1:<porta>/latest.json` (a variável é ignorada nos builds de release).
+- **Chave de atualização:** o par minisign é gerado com `cargo tauri signer generate -w %USERPROFILE%\.tauri\speaktoall.key`. A chave pública está em `plugins.updater.pubkey` do `tauri.conf.json`; a privada **nunca** entra no repositório. Perdê-la impede publicar atualizações para quem já instalou (seria preciso um instalador novo com outra chave pública). Isto não substitui a assinatura Authenticode (o instalador continua sem assinatura).
+- **Release** (`.github/workflows/release-tauri.yml`): disparado por tag `v0.2.*` (ou manualmente). Confere que a tag, o `tauri.conf.json` e o `Cargo.toml` têm a mesma versão, roda os testes, e o `tauri-apps/tauri-action` publica instalador, `.sig` e `latest.json` no Release. Secrets do repositório: `TAURI_SIGNING_PRIVATE_KEY` (o **conteúdo** do arquivo `speaktoall.key`) e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (vazio se a chave não tem senha). Para publicar: subir a versão nos dois arquivos (`tauri.conf.json` e `Cargo.toml`), abrir a PR, e criar a tag no merge commit.
+- **Versão:** o Tauri começa na `0.2.0`. O `release.yml` do Electron dispara só em `v0.1.*`; as tags `v0.2.*` são do `release-tauri.yml`.
+
 ## Só a interface (sem Electron)
 
 Abra `src/renderer/main/index.html` no navegador. Sem preload, `wp-mock.js` cria um `window.wp` falso com notas de exemplo e download/transcrição/chat simulados.

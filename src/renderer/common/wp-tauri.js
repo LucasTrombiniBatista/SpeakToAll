@@ -110,7 +110,6 @@
     cancelInstall: () => invoke('engine_cancel'),
 
     // Stubs de fases futuras: devolvem o formato certo para as telas abrirem sem erro.
-    updateStatus: async () => ({ state: 'unsupported' }),
 
     // Notas e transcrição (Fase 2).
     listNotes: () => invoke('notes_list'),
@@ -180,10 +179,11 @@
     checkPluginUpdates: () => invoke('store_updates'),
     updatePlugin: (id) => invoke('store_update', { id }),
 
-    // Atualização do app: Fase 7.
-    checkUpdates: notImplemented('checkUpdates'),
-    downloadUpdate: notImplemented('downloadUpdate'),
-    installUpdate: notImplemented('installUpdate'),
+    // Atualização do app (Fase 7): estados e eventos `update:status`/`update:notice` do updater.js.
+    updateStatus: () => invoke('update_status'), // {state, version, percent, error}
+    checkUpdates: () => invoke('update_check'),
+    downloadUpdate: () => invoke('update_download'),
+    installUpdate: () => invoke('update_install'),
 
     // Extras só do Tauri: a barra de título desenhada em HTML precisa destes comandos.
     windowMinimize: () => invoke('window_minimize'),

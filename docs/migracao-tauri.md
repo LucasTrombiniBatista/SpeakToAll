@@ -307,13 +307,13 @@ Nada de migrar telas. Só responder às perguntas que podem matar o plano:
 - **Pronto quando:** o exemplo instala pela loja, processa o ditado e o comando aparece na bandeja.
 
 ### Fase 7: Empacotamento, atualização e lançamento
-- [ ] NSIS do Tauri com ícones, sidebar (`build/installerSidebar.bmp`), atalho, escolha de pasta, executar ao terminar
-- [ ] Hook NSIS que remove o app Electron preservando `%APPDATA%\speaktoall` (D7)
-- [ ] `tauri-plugin-updater` + `latest.json` no release + chave de assinatura no secret do repositório
+- [x] NSIS do Tauri com ícones, sidebar (`build/installerSidebar.bmp`), atalho, escolha de pasta, executar ao terminar
+- [x] Hook NSIS que remove o app Electron preservando `%APPDATA%\speaktoall` (D7)
+- [x] `tauri-plugin-updater` + `latest.json` no release + chave de assinatura no secret do repositório
 - [ ] Assinatura Authenticode (D8)
-- [ ] `autostart` com `--hidden` e migração do estado de `startWithWindows`
-- [ ] GitHub Action de release (`tauri-apps/tauri-action`)
-- [ ] Última versão Electron publicada apontando para o instalador Tauri
+- [x] `autostart` com `--hidden` e migração do estado de `startWithWindows`
+- [x] GitHub Action de release (`tauri-apps/tauri-action`)
+- [ ] Ponte (parte 2, **pendente**): publicar uma última versão Electron (`0.1.x`) cujo release traga um `latest.yml` apontando para o instalador Tauri, com `sha512` (base64) e `size` do `SpeakToAll_0.2.0_x64-setup.exe` e a URL dele. O `electron-updater` baixa esse setup e o roda; o hook NSIS remove o Electron. Nada disso foi feito na parte 1
 - [ ] Remover `src/main`, `src/preload`, `electron`, `electron-builder`, `electron-updater`, `uiohook-napi` (isso também zera os alertas do Dependabot de `tar`/`minimatch`)
 - [ ] Atualizar **toda** a documentação: `arquitetura.md`, `modulos.md`, `ipc.md`, `desenvolvimento.md`, `plugins.md`, os três READMEs
 - **Pronto quando:** uma máquina com a 0.1.12 instalada atualiza sozinha para a 0.2.0, mantém notas, modelo e configurações, e dita na primeira tentativa.

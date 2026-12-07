@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SpeakToAll",
-  "version": "0.1.12",
+  "version": "0.2.0",
   "identifier": "com.lucastrombini.speaktoall",
   "build": {
     "frontendDist": "../src/renderer"
@@ -15,11 +15,48 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["../build/icon.ico", "../build/icon.png"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../build/icon.ico",
+      "../build/icon.png"
+    ],
     "resources": {
       "../src/common/locales/*.json": "locales/",
       "../src/main/fw/server.py": "fw/server.py"
+    },
+    "createUpdaterArtifacts": true,
+    "publisher": "Lucas Trombini B",
+    "shortDescription": "Fale. Vira texto. Em qualquer lugar.",
+    "homepage": "https://github.com/LucasTrombiniBatista/SpeakToAll#readme",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "../build/icon.ico",
+        "sidebarImage": "../build/installerSidebar.bmp",
+        "installerHooks": "../build/installer-hooks.nsh",
+        "languages": [
+          "PortugueseBR",
+          "English",
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENCQkZDQjVENjA5Q0I4QjEKUldTeHVKeGdYY3UveXdBRXJpV3VsTHNjSGtQWXQyZkRPdU5WQlFzTTQ1blZ0Z2R1Qm5TL3czQ2oK",
+      "endpoints": [
+        "https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
     }
   }
 }

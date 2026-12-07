@@ -22,7 +22,7 @@ const CHECK_UPDATES: &str = "check-updates";
 const QUIT: &str = "quit";
 /// Prefixo dos itens de comandos de plugins (`plugin:<pluginId>:<commandId>`).
 const PLUGIN_PREFIX: &str = "plugin:";
-/// Até a Fase 7 (atualizador do Tauri) "Verificar atualizações" leva à página de versões.
+/// Sem o atualizador (não existe no estado do app), "Verificar atualizações" leva à página de versões.
 const RELEASES_URL: &str = "https://github.com/LucasTrombiniBatista/SpeakToAll/releases/latest";
 
 /// Chaves do dicionário usadas no menu e no ícone (conferidas nos testes).
@@ -85,8 +85,20 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 }
             }
             CHECK_UPDATES => {
-                if let Err(error) = app.opener().open_url(RELEASES_URL, None::<&str>) {
-                    eprintln!("[bandeja] não foi possível abrir a página de versões: {error}");
+                // Checagem pedida pelo usuário: sempre dá retorno (aviso no app), então mostra a janela.
+                windows::show_main(app);
+                match app.try_state::<Arc<crate::updater::UpdateService<R>>>() {
+                    Some(updates) => {
+                        let updates = updates.inner().clone();
+                        tauri::async_runtime::spawn(async move {
+                            updates.check(true).await;
+                        });
+                    }
+                    None => {
+                        if let Err(error) = app.opener().open_url(RELEASES_URL, None::<&str>) {
+                            eprintln!("[bandeja] não foi possível abrir a página de versões: {error}");
+                        }
+                    }
                 }
             }
             QUIT => app.exit(0),
