@@ -517,6 +517,11 @@ fn apply_changes<R: Runtime>(app: &AppHandle<R>, changed: &[String]) {
     if let Some(window_mode) = window_mode {
         windows::set_window_mode(app, &window_mode);
     }
+    if changed.iter().any(|key| key == "autoCheckUpdates") {
+        if let Some(updates) = app.try_state::<Arc<crate::updater::UpdateService<R>>>() {
+            updates.inner().schedule(settings(app).is_truthy("autoCheckUpdates"));
+        }
+    }
     if changed.iter().any(|key| key == "startWithWindows") {
         crate::sync_autostart(app);
     }

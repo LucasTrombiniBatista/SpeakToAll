@@ -1,0 +1,69 @@
+# Release do app Tauri (a partir da 0.2.0): gera o instalador NSIS, o `.sig` do atualizador e o
+# `latest.json`, e publica tudo no GitHub Release da tag. Fica separado do `release.yml`, que é o do Electron.
+#
+# Só roda por tag `v0.2.*` ou manualmente. Segredos do repositório (ver docs/desenvolvimento.md):
+#   TAURI_SIGNING_PRIVATE_KEY           conteúdo do arquivo %USERPROFILE%\.tauri\speaktoall.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  senha da chave (vazia se a chave não tem senha)
+name: Release Tauri
+
+on:
+  push:
+    tags: ['v0.2.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag do release (ex.: v0.2.0). Precisa bater com a versão do tauri.conf.json.'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+
+      # A versão do app vem do tauri.conf.json e do Cargo.toml; a tag precisa concordar com as duas.
+      - name: Conferir a versão
+        shell: bash
+        run: |
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          echo "tag=$TAG conf=$conf cargo=$cargo"
+          [ "$TAG" = "v$conf" ] && [ "$conf" = "$cargo" ] || { echo "A tag e as versões não batem"; exit 1; }
+
+      - run: cargo install tauri-cli --version "^2" --locked
+      - run: cargo test --manifest-path src-tauri/Cargo.toml -j 2
+        env:
+          SPEAKTOALL_REQUIRE_NODE: '1'
+
+      # O server.py e os locales entram como resources (bundle.resources do tauri.conf.json).
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: src-tauri
+          tauriScript: cargo tauri
+          tagName: ${{ env.TAG }}
+          releaseName: ${{ env.TAG }}
+          releaseBody: ''
+          releaseDraft: false
+          prerelease: false
+          # latest.json: é o que o atualizador do app lê (endpoint do tauri.conf.json).
+          includeUpdaterJson: true
+          args: --bundles nsis
