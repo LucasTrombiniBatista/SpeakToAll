@@ -53,8 +53,21 @@ pub struct DevEntry {
 fn describe(d: &Device) -> (String, String) {
     (
         d.id().map(|i| i.to_string()).unwrap_or_else(|_| "?".into()),
-        d.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into()),
+        d.description().map(|d| display_name(d.name(), d.extended())).unwrap_or_else(|_| "?".into()),
     )
+}
+
+/// Nome que o Windows mostra ao usuário. O `name()` do cpal é o `DeviceDesc` do endpoint, genérico
+/// ("Microfone", "Microphone"), igual para todos os mics; o `FriendlyName` completo ("Microfone (USB
+/// Headset)") vem em `extended()` quando é diferente. Usa o mais completo que contém o genérico.
+fn display_name(name: &str, extended: &[String]) -> String {
+    extended
+        .iter()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty() && line.len() > name.len() && line.to_lowercase().starts_with(&name.trim().to_lowercase()))
+        .or_else(|| extended.iter().map(|line| line.trim()).find(|line| !line.is_empty()))
+        .unwrap_or(name)
+        .to_string()
 }
 
 /// Casamento: id exato, nome exato, nome contendo (sem diferenciar caixa ASCII).
@@ -890,6 +903,16 @@ impl Backend for Synthetic {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn nome_do_mic_e_o_completo_do_windows() {
+        let ext = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(display_name("Microfone", &ext(&["Microfone (USB Headset)"])), "Microfone (USB Headset)");
+        assert_eq!(display_name("Microphone", &ext(&["Microphone (Realtek(R) Audio)"])), "Microphone (Realtek(R) Audio)");
+        assert_eq!(display_name("Grupo de microfones", &ext(&[])), "Grupo de microfones");
+        assert_eq!(display_name("Microfone", &ext(&["  "])), "Microfone");
+        assert_eq!(display_name("Headset", &ext(&["Fone Bluetooth"])), "Fone Bluetooth");
+    }
     use std::sync::Mutex;
 
     /// Thread de áudio falsa: a primeira `hang` aberturas só voltam quando o teste libera (driver preso).
