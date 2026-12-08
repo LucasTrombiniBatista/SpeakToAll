@@ -50,6 +50,7 @@
 
 ; Remove a instalação por usuário do Electron, se existir. Falhas não impedem a instalação nova.
 Function SpeakToAllRemoveElectron
+  InitPluginsDir
   Push $0
   Push $1
   Push $2
@@ -96,11 +97,6 @@ Function SpeakToAllRemoveElectron
     electron_scanned_plain:
   ${EndIf}
 
-  ${IfNot} ${FileExists} "$1"
-    DetailPrint "Electron: desinstalador não encontrado ($1), nada a remover"
-    Goto electron_done
-  ${EndIf}
-
   ; Pasta da instalação = pasta do desinstalador.
   StrCpy $2 $1
   electron_dir:
@@ -115,6 +111,14 @@ Function SpeakToAllRemoveElectron
     ${EndIf}
   electron_dir_done:
 
+  ; Sem o desinstalador e sem a pasta, não há o que remover. Se a pasta ficou sem o desinstalador
+  ; (a 0.2.0 apagava o desinstalador mesmo quando ele abortava), cai na remoção manual abaixo.
+  ${IfNot} ${FileExists} "$1"
+  ${AndIfNot} ${FileExists} "$2\LICENSE.electron.txt"
+    DetailPrint "Electron: instalação não encontrada ($2), nada a remover"
+    Goto electron_done
+  ${EndIf}
+
   DetailPrint "Removendo a instalação anterior (Electron) em $2"
 
   ; Fecha o Electron se estiver aberto: encerra só os processos que rodam de dentro da pasta dele
@@ -127,14 +131,32 @@ Function SpeakToAllRemoveElectron
   Sleep 1000
 
   ; /KEEP_APP_DATA e --updated: o desinstalador do Electron não apaga %APPDATA%\speaktoall.
-  ; `_?=` faz ele rodar no lugar e o ExecWait esperar o fim (sem isso ele copia a si mesmo e volta na hora).
-  ExecWait '"$1" /S /KEEP_APP_DATA /currentuser --updated _?=$2' $3
-  ${If} $3 != 0
-    DetailPrint "Electron: o desinstalador terminou com o código $3"
+  ; `_?=` faz ele não se copiar e o ExecWait esperar o fim. Ele roda de uma cópia em $PLUGINSDIR: com
+  ; --updated ele move cada arquivo da pasta para fora antes de apagar e, rodando de dentro dela, não
+  ; conseguia mover a si mesmo, abortava e restaurava tudo (foi o que aconteceu na 0.2.0).
+  StrCpy $3 "-1"
+  ${If} ${FileExists} "$1"
+    CopyFiles /SILENT "$1" "$PLUGINSDIR\electron-uninstall.exe"
+    ExecWait '"$PLUGINSDIR\electron-uninstall.exe" /S /KEEP_APP_DATA /currentuser --updated _?=$2' $3
+    Delete "$PLUGINSDIR\electron-uninstall.exe"
+    ${If} $3 != 0
+      DetailPrint "Electron: o desinstalador terminou com o código $3"
+    ${EndIf}
   ${EndIf}
 
-  ; Com `_?=` o desinstalador não apaga a si mesmo nem a pasta.
-  Delete "$1"
+  ; Se o desinstalador falhou ou não existe mais, remove a pasta à mão. Só quando ela é mesmo do
+  ; Electron (tem o LICENSE.electron.txt) e não é a pasta onde o app novo está sendo instalado.
+  ${If} $3 != 0
+  ${AndIf} ${FileExists} "$2\LICENSE.electron.txt"
+  ${AndIf} $2 != $INSTDIR
+    DetailPrint "Electron: removendo a pasta $2"
+    RMDir /r "$2"
+  ${EndIf}
+
+  ; Sem o exe do Electron, a chave de desinstalação não pode ficar apontando para o nada.
+  ${IfNot} ${FileExists} "$2\${ELECTRON_EXE_NAME}"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ELECTRON_UNINSTALL_GUID}"
+  ${EndIf}
   RMDir "$2"
 
   ; Atalhos órfãos: só os que apontam para um exe da pasta antiga (menu Iniciar e área de trabalho).
