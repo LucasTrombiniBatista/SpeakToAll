@@ -410,6 +410,14 @@ fn transcribe_start_recebe_o_wav_cru_e_cria_a_nota() {
     assert_eq!(fixture.notes.get(&id).unwrap()["text"], "ok");
     assert!(!tmp_wav.exists());
 
+    // O status `done` aparece no `jobs.list()` antes do evento chegar ao ouvinte: espera os eventos.
+    for _ in 0..300 {
+        let done = jobs_events.lock().unwrap().iter().any(|event| event["status"] == "done" && event["id"] == id);
+        if done && notes_events.lock().unwrap().len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let events = jobs_events.lock().unwrap();
     assert!(events.iter().any(|event| event["status"] == "queued" && event["id"] == id));
     assert!(events.iter().any(|event| event["status"] == "running" && event["id"] == id));
